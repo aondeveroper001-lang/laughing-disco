@@ -71,8 +71,14 @@ static const UNICODE_STRING g_AcFileNames[] = {
     RTL_CONSTANT_STRING(L"\\rules.yar"),
 };
 
+/* The service's own copy lives in the drivers store, outside the AC folder:
+   ImagePath = system32\DRIVERS\PeregrineKernelComponent.sys. */
+static const UNICODE_STRING g_DriverStorePath =
+    RTL_CONSTANT_STRING(L"\\system32\\drivers\\peregrinekernelcomponent.sys");
+
 static BOOLEAN IsProtectedFile(_In_ PCUNICODE_STRING Path)
 {
+    if (EndsWithI(Path, &g_DriverStorePath)) return TRUE;
     if (!ContainsI(Path, &g_AcDirectory)) return FALSE;
 
     for (ULONG i = 0; i < ARRAYSIZE(g_AcFileNames); i++) {
