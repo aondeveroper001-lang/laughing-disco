@@ -22,6 +22,18 @@ if exist "%SRC%src\PeregrineKernelComponent\x64\Release\PeregrineKernelComponent
     copy /Y "%SRC%src\PeregrineKernelComponent\x64\Release\PeregrineKernelComponent.sys" "%SYS%"
 )
 
+:: Sign before the INF install copies it into system32\DRIVERS: the build output is
+:: unsigned, and an unsigned (or self-signed-but-unsigned-on-disk) image cannot load
+:: even with test signing enabled - sc start just returns 577.
+set SIGNTOOL="C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe"
+set THUMB=15EE67CCF442F128D890F26746071E98A2F79682
+if exist %SIGNTOOL% (
+    %SIGNTOOL% sign /sm /fd sha256 /sha1 %THUMB% "%SYS%" >nul 2>&1
+    if errorlevel 1 echo WARN: signtool failed, %SYS% stays unsigned
+) else (
+    echo WARN: signtool not found, %SYS% stays unsigned
+)
+
 :: Stop old service/filter if running
 sc.exe stop Peregrine >nul 2>&1
 fltmc unload Peregrine >nul 2>&1

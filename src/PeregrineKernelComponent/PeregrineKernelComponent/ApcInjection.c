@@ -431,6 +431,15 @@ static BOOLEAN UStrEqISuffix(_In_ PCUNICODE_STRING Name, _In_ PCWSTR Want)
 #define LDR32_BASENAME_OFF    0x2C
 #define LDR32_ENTRY_MIN       (LDR32_BASENAME_OFF + 8)
 
+/* Not declared in this kit's km headers (ntoskrnl.lib exports it). ProcessWow64Information
+   is 26 in the km PROCESSINFOCLASS (ntddk.h) and yields the 32-bit PEB as the target sees it. */
+NTSYSAPI NTSTATUS NTAPI ZwQueryInformationProcess(
+    _In_ HANDLE ProcessHandle,
+    _In_ PROCESSINFOCLASS ProcessInformationClass,
+    _Out_writes_bytes_(ProcessInformationLength) PVOID ProcessInformation,
+    _In_ ULONG ProcessInformationLength,
+    _Out_opt_ PULONG ReturnLength);
+
 static PVOID FindModuleBaseByName(_In_ BOOLEAN IsWow64, _In_ PCWSTR BaseName)
 {
     PVOID found = NULL;
@@ -438,6 +447,7 @@ static PVOID FindModuleBaseByName(_In_ BOOLEAN IsWow64, _In_ PCWSTR BaseName)
     __try {
         if (!IsWow64) {
             PUCHAR pebB = (PUCHAR)PsGetProcessPeb(PsGetCurrentProcess());
+            if (pebB == NULL) return NULL;
             if (!UserRange(pebB + PEB64_LDR_OFF, sizeof(PVOID))) return NULL;
             PUCHAR ldr = *(PUCHAR*)(pebB + PEB64_LDR_OFF);
             if (!UserRange(ldr + LDR_INLOADORDER_OFF, sizeof(LIST_ENTRY))) return NULL;
@@ -460,9 +470,18 @@ static PVOID FindModuleBaseByName(_In_ BOOLEAN IsWow64, _In_ PCWSTR BaseName)
                 }
             }
         } else {
-            /* PEB32 in Wow64 process. 32-bit pointers cannot reach kernel
-               space, but they are still range-checked for NULL / wrap. */
-            PUCHAR peb32 = (PUCHAR)PsGetProcessWow64Process(PsGetCurrentProcess());
+            /* PsGetProcessWow64Process hands back a KERNEL WOW64_PROCESS block, not the PEB32:
+               reading it as user memory fails UserRange every time, so the whole x86 walk was
+               dead. The query returns the 32-bit PEB address inside the target's address space,
+               which is what the range checks below are written for. Runs in target context at
+               PASSIVE_LEVEL (kernel APC normal routine), so NtCurrentProcess() is the target. */
+            PVOID peb32Raw = NULL;
+            if (!NT_SUCCESS(ZwQueryInformationProcess(NtCurrentProcess(),
+                    ProcessWow64Information, &peb32Raw, sizeof(peb32Raw), NULL)) ||
+                peb32Raw == NULL) {
+                return NULL;
+            }
+            PUCHAR peb32 = (PUCHAR)(ULONG_PTR)peb32Raw;
             if (!UserRange(peb32 + PEB32_LDR_OFF, sizeof(ULONG))) return NULL;
             ULONG ldr32 = *(PULONG)(peb32 + PEB32_LDR_OFF);
             ULONG head = ldr32 + LDR32_INLOADORDER_OFF;

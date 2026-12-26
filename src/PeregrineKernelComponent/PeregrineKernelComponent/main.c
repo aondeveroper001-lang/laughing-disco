@@ -1,4 +1,5 @@
 #include <fltKernel.h>
+#include <ntstrsafe.h>
 #include "Coms.h"
 #include "obCallback.h"
 #include "NotifyRoutine.h"
@@ -54,6 +55,13 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
     status = MfInit(DriverObject, RegistryPath);
     if (!NT_SUCCESS(status)) {
         KdPrint(("Peregrine: MfInit failed 0x%X (minifilter disabled, rest OK)\n", status));
+        /* Without this the GUI still heartbeats "online" while file self-defense is off.
+           Queued before any client connects, so the first poll of the next GUI shows it. */
+        CHAR json[COMS_MAX_MESSAGE_SIZE];
+        RtlStringCchPrintfA(json, ARRAYSIZE(json),
+            "{ \"event\": \"component_offline\", \"component\": \"minifilter\", \"status\": \"0x%08X\" }",
+            status);
+        ComsSendToUser(json, (ULONG)strlen(json));
     }
 
     return STATUS_SUCCESS;

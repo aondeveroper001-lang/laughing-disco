@@ -5,20 +5,67 @@
 
 static PFLT_FILTER g_FilterHandle = NULL;
 
-static LARGE_INTEGER g_LastBlockReport = { 0 };
-static HANDLE        g_LastBlockPid = NULL;
+/* Per-PID report throttle. One shared slot would let two attackers alternating
+   on the same file defeat the limit entirely (each request looks like a new
+   burst), and it would drop the count of what it suppressed — the GUI would
+   show "blocked a few times" for what was actually thousands. */
+#define REPORT_SLOTS 8
 #define BLOCK_REPORT_INTERVAL_MS 2000
 
-static BOOLEAN ShouldReport(HANDLE Pid)
+typedef struct _REPORT_SLOT {
+    HANDLE        Pid;
+    LARGE_INTEGER Last;
+    ULONG         Suppressed;
+} REPORT_SLOT;
+
+static REPORT_SLOT g_ReportSlots[REPORT_SLOTS];
+static KSPIN_LOCK  g_ReportLock;
+
+/*
+ * TRUE when this PID should report now. On FALSE the event is counted, never
+ * silently dropped. On TRUE, *Suppressed receives how many reports were folded
+ * into this one since its last emission.
+ */
+static BOOLEAN ShouldReport(HANDLE Pid, _Out_ PULONG Suppressed)
 {
+    KIRQL irql;
     LARGE_INTEGER now;
+    BOOLEAN report = FALSE;
+    ULONG index = REPORT_SLOTS;
+
     KeQuerySystemTime(&now);
-    LONGLONG diffMs = (now.QuadPart - g_LastBlockReport.QuadPart) / 10000;
-    if (g_LastBlockPid == Pid && diffMs < BLOCK_REPORT_INTERVAL_MS)
-        return FALSE;
-    g_LastBlockReport = now;
-    g_LastBlockPid = Pid;
-    return TRUE;
+    KeAcquireSpinLock(&g_ReportLock, &irql);
+
+    for (ULONG i = 0; i < REPORT_SLOTS; i++) {
+        if (g_ReportSlots[i].Pid == Pid) { index = i; break; }
+    }
+    if (index == REPORT_SLOTS) {
+        /* Nothing for this PID yet. Fill a free slot, else overwrite the oldest. */
+        ULONG pick = 0;
+        for (ULONG i = 0; i < REPORT_SLOTS; i++) {
+            if (g_ReportSlots[i].Pid == NULL) { pick = i; break; }
+            if (g_ReportSlots[pick].Last.QuadPart > g_ReportSlots[i].Last.QuadPart)
+                pick = i;
+        }
+        index = pick;
+        g_ReportSlots[index].Pid = Pid;
+        g_ReportSlots[index].Last.QuadPart = 0;
+        g_ReportSlots[index].Suppressed = 0;
+    }
+
+    REPORT_SLOT* slot = &g_ReportSlots[index];
+    LONGLONG diffMs = (now.QuadPart - slot->Last.QuadPart) / 10000;
+    if (slot->Last.QuadPart != 0 && diffMs < BLOCK_REPORT_INTERVAL_MS) {
+        slot->Suppressed++;
+    } else {
+        *Suppressed = slot->Suppressed;
+        slot->Suppressed = 0;
+        slot->Last = now;
+        report = TRUE;
+    }
+
+    KeReleaseSpinLock(&g_ReportLock, irql);
+    return report;
 }
 
 static WCHAR LowerAscii(WCHAR c)
@@ -69,6 +116,11 @@ static const UNICODE_STRING g_AcFileNames[] = {
     RTL_CONSTANT_STRING(L"\\peregrinesensor_x86.dll"),
     RTL_CONSTANT_STRING(L"\\peregrine-tauri.exe"),
     RTL_CONSTANT_STRING(L"\\rules.yar"),
+    /* Both are read at GUI start and both decide what gets loaded: a writable
+       signatures.conf means the scan rules can be swapped, a writable
+       inject_dlls.json means the payload slots point wherever the writer wants. */
+    RTL_CONSTANT_STRING(L"\\signatures.conf"),
+    RTL_CONSTANT_STRING(L"\\inject_dlls.json"),
 };
 
 /* The service's own copy lives in the drivers store, outside the AC folder:
@@ -126,11 +178,12 @@ static BOOLEAN IsExemptRequest(_In_ PFLT_CALLBACK_DATA Data)
     return StateIsPidTrusted(PsGetCurrentProcessId());
 }
 
-/* Report a blocked operation (rate-limited per PID). PASSIVE_LEVEL. */
+/* Report a blocked operation (rate-limited per PID, suppression counted). PASSIVE_LEVEL. */
 static VOID ReportBlocked(_In_ PCUNICODE_STRING Path, _In_z_ const CHAR* OpName)
 {
     HANDLE callerPid = PsGetCurrentProcessId();
-    if (!ShouldReport(callerPid))
+    ULONG suppressed = 0;
+    if (!ShouldReport(callerPid, &suppressed))
         return;
 
     ANSI_STRING ansi = { 0 };
@@ -140,8 +193,8 @@ static VOID ReportBlocked(_In_ PCUNICODE_STRING Path, _In_z_ const CHAR* OpName)
         if (!JsonEscapeString(escaped, sizeof(escaped), ansi.Buffer))
             escaped[0] = '\0';
         RtlStringCchPrintfA(json, ARRAYSIZE(json),
-            "{ \"event\": \"file_access\", \"pid\": %lu, \"path\": \"%s\", \"op\": \"%s\" }",
-            (ULONG)(ULONG_PTR)callerPid, escaped, OpName);
+            "{ \"event\": \"file_access\", \"pid\": %lu, \"path\": \"%s\", \"op\": \"%s\", \"suppressed\": %lu }",
+            (ULONG)(ULONG_PTR)callerPid, escaped, OpName, suppressed);
         ComsSendToUser(json, (ULONG)strlen(json));
         RtlFreeAnsiString(&ansi);
     }
@@ -164,8 +217,12 @@ static FLT_PREOP_CALLBACK_STATUS DenyAndReport(
 /*  Only resolves the file name for write-like opens.                 */
 /* ------------------------------------------------------------------ */
 
+/* MAXIMUM_ALLOWED is a write request: the kernel grants the caller whatever the
+   DACL allows, so a CreateFile(MAXIMUM_ALLOWED) on a guarded file would slip past
+   the write test and land a real write through the handle. */
 #define WRITE_ACCESS_FLAGS (FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES | \
-    FILE_WRITE_EA | FILE_APPEND_DATA | DELETE | WRITE_DAC | WRITE_OWNER)
+    FILE_WRITE_EA | FILE_APPEND_DATA | DELETE | WRITE_DAC | WRITE_OWNER | \
+    MAXIMUM_ALLOWED)
 
 static FLT_PREOP_CALLBACK_STATUS FLTAPI
 PreCreate(
@@ -372,7 +429,8 @@ NTSTATUS MfInstanceSetup(
 NTSTATUS MfUnload(_In_ FLT_FILTER_UNLOAD_FLAGS Flags)
 {
     UNREFERENCED_PARAMETER(Flags);
-    MfCleanup();
+    /* FltUnregisterFilter calls us on the way down: unregistering again from here
+       would re-enter it on the same handle. DriverUnload owns the teardown. */
     return STATUS_SUCCESS;
 }
 
@@ -391,6 +449,9 @@ static const FLT_REGISTRATION g_FilterRegistration = {
 NTSTATUS MfInit(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
 {
     UNREFERENCED_PARAMETER(RegistryPath);
+
+    /* First thing: PreCreate/PreSetInfo reach the report slots before MfInit returns. */
+    KeInitializeSpinLock(&g_ReportLock);
 
     NTSTATUS status = FltRegisterFilter(DriverObject, &g_FilterRegistration, &g_FilterHandle);
     if (!NT_SUCCESS(status)) {
@@ -412,8 +473,11 @@ NTSTATUS MfInit(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
 
 VOID MfCleanup(VOID)
 {
-    if (g_FilterHandle != NULL) {
-        FltUnregisterFilter(g_FilterHandle);
-        g_FilterHandle = NULL;
+    /* Claim the handle before the call: a second caller gets NULL instead of a
+       second FltUnregisterFilter on a handle FltMgr may already have torn down. */
+    PFLT_FILTER filter = (PFLT_FILTER)InterlockedExchangePointer(
+        (PVOID volatile*)&g_FilterHandle, NULL);
+    if (filter != NULL) {
+        FltUnregisterFilter(filter);
     }
 }
