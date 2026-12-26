@@ -124,14 +124,34 @@ fn connect_driver() -> Result<String, String> {
             .map(|p| p.to_string_lossy().into_owned())
     };
 
-    let dlls = [
-        ("game-x64", "PeregrineGame_x64.dll", InjectRole::Game, DllArch::X64),
-        ("game-x86", "PeregrineGame_x86.dll", InjectRole::Game, DllArch::X86),
-        ("sensor-x64", "PeregrineSensor_x64.dll", InjectRole::Sensor, DllArch::X64),
-        ("sensor-x86", "PeregrineSensor_x86.dll", InjectRole::Sensor, DllArch::X86),
+    // Optional sidecar next to the GUI: {"game-x64":"YrzxMenu_x64.dll"} re-points
+    // one inject slot at a different payload. File names only, and find_dll still
+    // has to resolve the result inside search_dirs, so the directory rule holds.
+    let overrides: std::collections::HashMap<String, String> = search_dirs
+        .first()
+        .map(|d| d.join("inject_dlls.json"))
+        .filter(|p| p.exists())
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    if !overrides.is_empty() {
+        msg.push_str(" | slot overrides active");
+    }
+    let slot = |label: &str, default: &str| -> String {
+        overrides
+            .get(label)
+            .cloned()
+            .unwrap_or_else(|| default.to_string())
+    };
+
+    let dlls: Vec<(&str, String, InjectRole, DllArch)> = vec![
+        ("game-x64", slot("game-x64", "PeregrineGame_x64.dll"), InjectRole::Game, DllArch::X64),
+        ("game-x86", slot("game-x86", "PeregrineGame_x86.dll"), InjectRole::Game, DllArch::X86),
+        ("sensor-x64", slot("sensor-x64", "PeregrineSensor_x64.dll"), InjectRole::Sensor, DllArch::X64),
+        ("sensor-x86", slot("sensor-x86", "PeregrineSensor_x86.dll"), InjectRole::Sensor, DllArch::X86),
     ];
     for (label, file, role, arch) in dlls {
-        match find_dll(file) {
+        match find_dll(&file) {
             Some(path) => match h.set_dll_path(role, arch, &path) {
                 Ok(()) => msg.push_str(&format!(" | {label}: {path}")),
                 Err(e) => msg.push_str(&format!(" | {label}: REJECTED ({e})")),
