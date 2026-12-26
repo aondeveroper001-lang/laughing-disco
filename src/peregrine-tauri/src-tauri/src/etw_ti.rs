@@ -68,6 +68,7 @@ const PAGE_EXECUTE_WRITECOPY: u32 = 0x80;
 
 const ERROR_SUCCESS: u32 = 0;
 const ERROR_NOT_FOUND: u32 = 1168;
+const ERROR_ALREADY_EXISTS: u32 = 183;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct TiEvent {
@@ -102,6 +103,12 @@ pub type TiReceiver = mpsc::Receiver<TiEvent>;
 
 struct SessionState {
     stop: Arc<AtomicBool>,
+    /// Set by the consumer thread once ProcessTrace has returned and the logger is
+    /// stopped. Lets is_running() tell "session up" from "thread died on its own".
+    dead: Arc<AtomicBool>,
+    trace_handle: PROCESSTRACE_HANDLE,
+    /// (ProcessTrace, ControlTraceW(STOP)) — the teardown reports its real codes.
+    done: mpsc::Receiver<(WIN32_ERROR, WIN32_ERROR)>,
 }
 
 static TX: Mutex<Option<mpsc::Sender<TiEvent>>> = Mutex::new(None);
@@ -510,8 +517,13 @@ fn enable_keyword_mask() -> u64 {
 
 pub fn start_etw_session() -> Result<TiReceiver, String> {
     let mut sess = SESSION.lock().map_err(|e| e.to_string())?;
-    if sess.is_some() {
-        return Err("ETW-TI session already running".into());
+    if let Some(st) = sess.as_ref() {
+        if !st.dead.load(Ordering::Acquire) {
+            return Err("ETW-TI session already running".into());
+        }
+        // Consumer thread already gone (session stopped from outside, or the trace
+        // died): reclaim the slot instead of refusing every later start.
+        *sess = None;
     }
 
     let (tx, rx) = mpsc::channel();
@@ -551,7 +563,18 @@ pub fn start_etw_session() -> Result<TiReceiver, String> {
     }
 
     let mut handle = CONTROLTRACE_HANDLE::default();
-    let err = unsafe { StartTraceW(&mut handle, PCWSTR(wide.as_ptr()), props) };
+    // Stopping an orphaned session above is asynchronous inside NT; a restart that
+    // fires immediately can still see the name taken, so retry briefly instead of
+    // reporting a start failure for a session that is on its way out.
+    let mut err = WIN32_ERROR(ERROR_ALREADY_EXISTS);
+    let mut waited = Duration::ZERO;
+    while err.0 == ERROR_ALREADY_EXISTS && waited < Duration::from_millis(3000) {
+        err = unsafe { StartTraceW(&mut handle, PCWSTR(wide.as_ptr()), props) };
+        if err.0 == ERROR_ALREADY_EXISTS {
+            std::thread::sleep(Duration::from_millis(100));
+            waited += Duration::from_millis(100);
+        }
+    }
     if err != WIN32_ERROR(0) {
         let mut g = TX.lock().map_err(|e| e.to_string())?;
         *g = None;
@@ -609,40 +632,78 @@ pub fn start_etw_session() -> Result<TiReceiver, String> {
         return Err("OpenTraceW failed".into());
     }
 
-    std::thread::spawn(move || {
-        unsafe {
-            let _ = ProcessTrace(&[trace_handle], None, None);
-        }
-    });
-
-    let buf2 = buf;
+    // One thread owns the whole teardown; the stop path only cancels the trace and
+    // waits on it. The old detached poller slept 200 ms between the stop request and
+    // ControlTraceW, so a restart right after a stop hit ERROR_ALREADY_EXISTS on the
+    // session name — and could then close or stop the *new* session with the stale
+    // handles it still held.
     let wide2 = wide;
-    let stop_watcher = stop.clone();
+    let dead = Arc::new(AtomicBool::new(false));
+    let dead_tr = dead.clone();
+    let (done_tx, done_rx) = mpsc::channel();
     std::thread::spawn(move || {
-        while !stop_watcher.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        unsafe {
-            let _ = CloseTrace(trace_handle);
-            let _ = ControlTraceW(
-                handle,
-                PCWSTR(wide2.as_ptr()),
-                buf2.as_ptr() as *mut _,
-                EVENT_TRACE_CONTROL_STOP,
+        let pt = unsafe { ProcessTrace(&[trace_handle], None, None) };
+        // Stopped by name from a fresh properties buffer, the same shape the preemptive
+        // orphan stop above uses. The previous handle+name form reported success and
+        // left PeregrineETWThreatIntel live after the process exited (measured 21:55:47).
+        let props_size = size_of::<EVENT_TRACE_PROPERTIES>();
+        let total = props_size + wide2.len() * 2;
+        let mut sbuf = vec![0u8; total];
+        let sp = sbuf.as_mut_ptr() as *mut EVENT_TRACE_PROPERTIES;
+        let ct = unsafe {
+            (*sp).Wnode.BufferSize = total as u32;
+            (*sp).Wnode.Flags = WNODE_FLAG_TRACED_GUID;
+            (*sp).LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
+            (*sp).LoggerNameOffset = props_size as u32;
+            copy_nonoverlapping(
+                wide2.as_ptr(),
+                sbuf.as_mut_ptr().add(props_size) as *mut u16,
+                wide2.len(),
             );
-        }
+            ControlTraceW(
+                CONTROLTRACE_HANDLE::default(),
+                PCWSTR(wide2.as_ptr()),
+                sp as *mut EVENT_TRACE_PROPERTIES,
+                EVENT_TRACE_CONTROL_STOP,
+            )
+        };
+        let _ = done_tx.send((pt, ct));
+        dead_tr.store(true, Ordering::Release);
     });
 
-    *sess = Some(SessionState { stop });
+    *sess = Some(SessionState {
+        stop,
+        dead,
+        trace_handle,
+        done: done_rx,
+    });
     Ok(rx)
 }
 
 pub fn stop_etw_session() -> Result<(), String> {
+    // Held for the whole teardown: start_etw_session serializes behind it, so the
+    // session name is free again by the time a restart is allowed to run.
     let mut sess = SESSION.lock().map_err(|e| e.to_string())?;
-    let Some(state) = sess.take() else {
+    let Some(state) = sess.as_ref() else {
         return Err("ETW-TI session not running".into());
     };
-    state.stop.store(true, Ordering::Relaxed);
+    state.stop.store(true, Ordering::Release);
+    if !state.dead.load(Ordering::Acquire) {
+        // Documented way to unblock ProcessTrace running on another thread.
+        unsafe {
+            let _ = CloseTrace(state.trace_handle);
+        }
+        match state.done.recv_timeout(Duration::from_millis(5000)) {
+            Ok((_, ct)) => {
+                *sess = None;
+                if ct != WIN32_ERROR(0) {
+                    return Err(format!("ControlTraceW(STOP) failed: {:?}", ct));
+                }
+            }
+            Err(_) => return Err("ETW-TI teardown did not finish within 5s".into()),
+        }
+    }
+    *sess = None;
     if let Ok(mut g) = TX.lock() {
         *g = None;
     }
@@ -650,7 +711,10 @@ pub fn stop_etw_session() -> Result<(), String> {
 }
 
 pub fn is_running() -> bool {
-    SESSION.lock().map(|s| s.is_some()).unwrap_or(false)
+    SESSION
+        .lock()
+        .map(|s| s.as_ref().map(|st| !st.dead.load(Ordering::Acquire)).unwrap_or(false))
+        .unwrap_or(false)
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ mod hwid;
 use driver_comm::{DllArch, DriverHandle, InjectRole};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
 // Every command opens its own driver handle. No shared state, no mutex, no deadlocks.
 
@@ -218,7 +218,11 @@ fn start_etw_ti(app: tauri::AppHandle) -> Result<String, String> {
         return Ok("ETW-TI already running".into());
     }
     let my_pid = std::process::id();
-    DriverHandle::open()?.set_ppl(my_pid)?;
+    // The trace itself does not need the driver, but putting this PID into PPL does, and
+    // PPL is what stops the protected game from opening the GUI with full access.
+    let drv = DriverHandle::open()
+        .map_err(|e| format!("ETW-TI needs the kernel channel up first (driver stopped?): {e}"))?;
+    drv.set_ppl(my_pid)?;
 
     let rx = etw_ti::start_etw_session().map_err(|e| format!("ETW-TI: {e}"))?;
 
@@ -460,6 +464,22 @@ pub fn run() {
             // The channels are started by `ui_ready`, not here: see there.
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        // CloseRequested is the hook that actually runs: measured 21:45:33, a WM_CLOSE
+        // ended the process 20 ms later with the trace still live, so RunEvent::Exit alone
+        // never got a chance to tear it down. This fires while the window is still there.
+        .on_window_event(|_window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                let _ = etw_ti::stop_etw_session();
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, event| {
+            // A real-time ETW-TI session is not torn down when its consumer dies, so
+            // closing the window without this leaves PeregrineETWThreatIntel running
+            // in `logman -ets` and streaming threat-intelligence events to nobody.
+            if let RunEvent::Exit = event {
+                let _ = etw_ti::stop_etw_session();
+            }
+        });
 }

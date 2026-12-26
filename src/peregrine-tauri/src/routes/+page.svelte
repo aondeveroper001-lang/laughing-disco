@@ -597,9 +597,12 @@
         // Dropped in Rust poll path; keep empty if anything slips through
         break;
 
-      case "file_access":
-        addLog(`[File Access] PID=${d.pid} op=${d.op} ${d.path}`, "handle");
+      case "file_access": {
+        // Repeats from the same PID are folded into this one report; say how many.
+        const sup = d.suppressed ? ` (+${d.suppressed} suppressed)` : "";
+        addLog(`[File Access] PID=${d.pid} op=${d.op} ${d.path}${sup}`, "handle");
         break;
+      }
 
       case "image_load": {
         const nowMs = Date.now();
