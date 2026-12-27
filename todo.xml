@@ -20,7 +20,8 @@
   Source of truth for "the game":
     Kernel: StateIsPidProtected (set by add_pid and auto StateAddPid on inject success)
     UI: protectedPids (must stay in sync)
-    DLL: has NO protected set (task 4, still open) — the UI filter is the safety net; was: today has NO protected set — only "not self" (must fix)
+    DLL: reads kernel protected set via shared section Local\PeregrineProtectedPids
+         (published by GUI from QUERY_STATE every 1 s; fail-open → UI filter stays the safety net)
 
   Environments:
     DEV  = edit/build only
@@ -99,8 +100,9 @@
       </description>
     </task>
 
-    <task id="4" status="todo">
+    <task id="4" status="done" verified="2026-12-27">
       <title>DLL: optional protected-PID awareness (preferred over UI-only filter)</title>
+      <result>Verified live on ZZZ lane 2026-12-27: shared section Local\PeregrineProtectedPids carried pids=[8720]; Sensor DLL injected into cheat_sensor.exe (PID 17196, hello line in GUI) reported only ops against protected PID 8720; the same process hammering notepad PID 19356 produced zero external lines (gate works).</result>
       <description>
         Goal: do not even send noisy IPC JSON for non-game targets (less pipe spam, less forge surface).
 
@@ -153,8 +155,9 @@
       Do not add broad "log every Nt*" noise.
     </description>
 
-    <task id="10" status="todo">
+    <task id="10" status="done" verified="2026-12-27">
       <title>Add game-filterable ntdll hooks</title>
+      <result>Verified live on ZZZ lane 2026-12-27 with Sensor-injected cheat_sensor.exe (PID 17196) vs protected PID 8720: all six hooks fired — OpenProcess (0x38, 0x10), ReadProcessMemory, WriteProcessMemory, VirtualAllocEx, VirtualProtectEx, CreateRemoteThread — each line showed target PID 8720, duplicates rate-limited with suppressed count, no KernelBase duplicates. Negative (notepad PID 19356, same process) produced zero lines.</result>
       <description>
         In PeregrineDLL dllmain (MinHook on ntdll):
         - NtOpenProcess — log only if ClientId.UniqueProcess is protected game (needs PID set or UI filter)
@@ -273,14 +276,16 @@
         Same filter: only when thread belongs to protected process. No system-wide thread noise.
       </description>
     </task>
-    <task id="31" status="todo" optional="true">
+    <task id="31" status="done" verified="2026-12-27" optional="true">
       <title>Continuous scans only against protected PIDs</title>
+      <result>Verified live on ZZZ lane 2026-12-27: passes ran every 60 s (VAD scans logged at 23:54:19, 23:55:19, 23:56:50, 23:57:50) against protected PID 8720 only; kernel VAD found 2 RWX private regions each pass; thread scan walked 172 threads with 0 false auto-thread alerts (clean passes silent). Limitation observed on ZZZ: HoYoKProtect blocks external SuspendThread/GetThreadContext and process module list (modules=0), so thread HWBP/RIP, module integrity and YARA userland steps no-op there; kernel VAD still works.</result>
       <description>
         Timer: integrity/VAD/threads/YARA for each pid in protected set — never full system walk for AC hits.
       </description>
     </task>
-    <task id="32" status="todo" optional="true">
+    <task id="32" status="done" verified="2026-12-27" optional="true">
       <title>ObCallback strip (enforcement) after report path is clean</title>
+      <result>Verified live on ZZZ lane 2026-12-27: driver 92a39c78 deployed to C:\Peregrine and running; GUI log showed [Handle Access] gamingservices (PID 7456) -> PID=8720 op=create [VM_READ] [enforced: granted no dangerous bits] — original requested mask reported, dangerous bits stripped from granted handle; benign bits and non-protected targets untouched.</result>
       <description>
         Protect, not detection — only after game-scoped reporting is trusted.
       </description>

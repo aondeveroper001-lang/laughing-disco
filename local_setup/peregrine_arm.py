@@ -1,4 +1,4 @@
-"""Arm the Peregrine kernel for Avatar Star (Client.exe), then release trust by exiting.
+"""Arm the Peregrine kernel for one game lane, then release trust by exiting.
 
 Run BEFORE the GUI: the driver trusts exactly one process and clears it on
 process exit (AppState.c StateTrustPid / StateOnProcessExit), so a short-lived
@@ -15,13 +15,20 @@ FILE_ATTRIBUTE_NORMAL = 0x80
 INVALID = ctypes.c_void_p(-1).value
 DEVICE = r'\\.\Peregrine'
 DEST = r'C:\Peregrine'
-# Two lanes on one rig: ats = stock Peregrine payloads on Avatar Star, yrzx = the
-# YrzxMenu payload on 异人之下. Default stays ats so the stock flow is untouched.
+# Lanes on one rig: ats = stock payloads on Avatar Star, yrzx = the YrzxMenu
+# payload on 异人之下, zzz = the loader probe on Zenless Zone Zero (HoYo Play /
+# Steam build; mhypbase + HoYoKProtect own the kernel, so zzz runs
+# ZzzProbe_x64.dll to log module loads from inside before the AC driver is up).
+# Default stays ats.
 LANES = {
     'ats': (r'D:\AvatarStar_Full_4.11.2026\AvatarStar_Full_4.11.2026\AvatarStar\Client.exe',
             'PeregrineGame_x64.dll'),
     'yrzx': (r'C:\Program Files (x86)\异人之下(2001933)\YiRenZhiXia.exe',
              'YrzxMenu_x64.dll'),
+    'zzz': (r'D:\SteamLibrary\steamapps\common\Zenless Zone Zero\games\ZenlessZoneZero Game\ZenlessZoneZero.exe',
+            'ZzzClient_x64.dll'),
+    'zzzhook': (r'D:\SteamLibrary\steamapps\common\Zenless Zone Zero\games\ZenlessZoneZero Game\ZenlessZoneZero.exe',
+                'PeregrineGame_x64.dll'),
 }
 _lane = sys.argv[sys.argv.index('--lane') + 1] if '--lane' in sys.argv else 'ats'
 if _lane not in LANES:
@@ -93,8 +100,9 @@ def main():
     try:
         err = send(h, bytes([18]))  # TRUST_CALLER
         if err != 0:
-            print('SKIP trust held by another process (err=%d) — GUI is already the owner' % err, flush=True)
-            return 0
+            print('FAIL trust unavailable (err=%d) — another process holds the trust slot; '
+                  'close peregrine-tauri (the GUI owns it while running) and re-run' % err, flush=True)
+            return 1
         st = query_state(h)
         print('STATE-BEFORE ' + json.dumps(st), flush=True)
         # cmd 14 clears both role target lists (a leftover Yrzx target would otherwise stay armed)
@@ -110,6 +118,11 @@ def main():
         tcli = nt_path(CLIENT)
         e = send(h, bytes([10]) + tcli.encode('utf-16-le'))  # ADD_GAME_TARGET
         print('%s add game target %s (err=%d)' % ('PASS' if e == 0 else 'FAIL', tcli, e), flush=True)
+        if '--sensor' in sys.argv:
+            sensor = sys.argv[sys.argv.index('--sensor') + 1]
+            tsen = nt_path(sensor)
+            e = send(h, bytes([17]) + tsen.encode('utf-16-le'))  # ADD_SENSOR_TARGET
+            print('%s add sensor target %s (err=%d)' % ('PASS' if e == 0 else 'FAIL', tsen, e), flush=True)
         e = send(h, bytes([11, 1]))  # SET_INJECTION_ENABLED
         print('%s enable injection (err=%d)' % ('PASS' if e == 0 else 'FAIL', e), flush=True)
         print('STATE-AFTER ' + json.dumps(query_state(h)), flush=True)

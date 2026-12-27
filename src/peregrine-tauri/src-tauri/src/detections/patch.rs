@@ -25,33 +25,21 @@ pub struct ModuleCheck {
 /// Must list exactly what dllmain.cpp hooks: every extra name here is a
 /// prologue a cheat could patch while being excused as "our own hook".
 /// (ReadProcessMemory / WriteProcessMemory are intentionally absent — memory
-/// access is hooked once, at ntdll's NtRead/NtWriteVirtualMemory.)
+/// access is hooked once, at ntdll's NtRead/NtWriteVirtualMemory. Everything
+/// else is ntdll-only for the same reason: KernelBase/kernel32 wrappers end up
+/// in these exports.)
 const SELF_HOOKED_EXPORTS: &[(&str, &[&str])] = &[
     (
         "ntdll.dll",
         &[
             "NtReadVirtualMemory",
             "NtWriteVirtualMemory",
+            "NtOpenProcess",
+            "NtAllocateVirtualMemory",
+            "NtProtectVirtualMemory",
+            "NtCreateThreadEx",
             "NtSetContextThread",
             "RtlAddVectoredExceptionHandler",
-        ],
-    ),
-    (
-        "kernelbase.dll",
-        &[
-            "VirtualAllocEx",
-            "VirtualProtectEx",
-            "CreateRemoteThread",
-            "OpenProcess",
-        ],
-    ),
-    (
-        "kernel32.dll",
-        &[
-            "VirtualAllocEx",
-            "VirtualProtectEx",
-            "CreateRemoteThread",
-            "OpenProcess",
         ],
     ),
 ];

@@ -5,7 +5,13 @@
  * on a game thread is enough to hijack execution. Watching PsProcessType alone
  * leaves that half of the handle surface invisible, so both types are registered.
  *
- * Report-only: access masks are not stripped.
+ * Report + enforce: dangerous access bits are reported with the original
+ * requested mask, then stripped from the handle the caller actually receives.
+ * Benign bits (QUERY_LIMITED_INFORMATION, SYNCHRONIZE, ...) pass untouched.
+ * OS service callers (LOCAL SYSTEM / LOCAL SERVICE / NETWORK SERVICE tokens)
+ * are reported but never stripped: lsass maps Schannel credential state into
+ * the client through its process handle and losing VM_READ/VM_WRITE/
+ * VM_OPERATION there breaks every TLS connection the game makes.
  *
  * Reporting policy
  *   - target (or the thread's owning process) must be PROTECTED
@@ -239,6 +245,35 @@ VOID ObFlushSuppressedReports(VOID)
 }
 
 /* ------------------------------------------------------------------ */
+/*  OS service caller check                                            */
+/* ------------------------------------------------------------------ */
+/*
+ * lsass.exe (Schannel credentials), csrss.exe, WMI providers, Defender and the
+ * gaming services open the game with dangerous bits as part of normal OS
+ * operation. Stripping them breaks the game itself (login dies with a network
+ * error because TLS setup loses its lsass handle). Services are still reported
+ * so the GUI shows them; only enforcement is skipped.
+ */
+static BOOLEAN ObCallerIsService(VOID)
+{
+    PACCESS_TOKEN token = PsReferencePrimaryToken(PsGetCurrentProcess());
+    if (!token)
+        return FALSE;
+
+    BOOLEAN isService = FALSE;
+    PTOKEN_USER user = NULL;
+    if (NT_SUCCESS(SeQueryInformationToken(token, TokenUser, (PVOID*)&user)) && user) {
+        PSID sid = user->User.Sid;
+        isService = RtlEqualSid(sid, SeExports->SeLocalSystemSid) ||
+                    RtlEqualSid(sid, SeExports->SeLocalServiceSid) ||
+                    RtlEqualSid(sid, SeExports->SeNetworkServiceSid);
+        ExFreePool(user);
+    }
+    PsDereferencePrimaryToken(token);
+    return isService;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Pre-operation callback (process + thread handles)                  */
 /* ------------------------------------------------------------------ */
 
@@ -315,11 +350,24 @@ static OB_PREOP_CALLBACK_STATUS ObPreOperation(
     if (dangerous == 0)
         return OB_PREOP_SUCCESS;
 
+    /* 7b. Enforce: remove the dangerous bits from the handle being granted.
+           The report below keeps the original requested mask so the GUI shows
+           what the caller asked for; effective_access shows what it got.
+           OS services keep their access (see ObCallerIsService). */
+    const BOOLEAN enforce = !ObCallerIsService();
+    const ACCESS_MASK effective = enforce ? (desiredAccess & ~dangerousMask) : desiredAccess;
+    if (enforce) {
+        if (OperationInformation->Operation == OB_OPERATION_HANDLE_CREATE)
+            OperationInformation->Parameters->CreateHandleInformation.DesiredAccess = effective;
+        else
+            OperationInformation->Parameters->DuplicateHandleInformation.DesiredAccess = effective;
+    }
+
     /* 8. Rate-limit the report (never the decision above). */
     OB_RL_DECISION decision;
     ObRateLimit(kind, callerPid, targetPid, dangerous, &decision);
 
-    CHAR json[448];
+    CHAR json[512];
 
     if (decision.FlushEvicted) {
         RtlStringCchPrintfA(
@@ -349,6 +397,7 @@ static OB_PREOP_CALLBACK_STATUS ObPreOperation(
             "\"target_pid\": %lu, \"target_tid\": %lu, \"caller_pid\": %lu, "
             "\"caller_name\": \"%s\", "
             "\"recipient_pid\": %lu, \"desired_access\": \"0x%08X\", "
+            "\"effective_access\": \"0x%08X\", "
             "\"suppressed\": %lu }",
             ObKindName(kind),
             opName,
@@ -358,6 +407,7 @@ static OB_PREOP_CALLBACK_STATUS ObPreOperation(
             callerName,
             (ULONG)(ULONG_PTR)recipientPid,
             desiredAccess,
+            effective,
             decision.Suppressed);
         ComsSendToUser(json, (ULONG)strlen(json));
     }

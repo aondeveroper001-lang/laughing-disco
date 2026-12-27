@@ -9,8 +9,10 @@
 #include "ipc.h"
 #include "callstack.h"
 #include "hwbp.h"
+#include "protected.h"
 #include <stdio.h>
 #include <stdarg.h>
+#include <string.h>
 // user32 loaded dynamically only when needed (DebugEntry)
 
 #ifndef PEREGRINE_DLL_ROLE
@@ -56,22 +58,27 @@ typedef LONG NTSTATUS;
 // ============================================================
 typedef NTSTATUS(NTAPI* NtReadVirtualMemory_t)(HANDLE, PVOID, PVOID, SIZE_T, PSIZE_T);
 typedef NTSTATUS(NTAPI* NtWriteVirtualMemory_t)(HANDLE, PVOID, PVOID, SIZE_T, PSIZE_T);
-typedef LPVOID(WINAPI* VirtualAllocEx_t)(HANDLE, LPVOID, SIZE_T, DWORD, DWORD);
-typedef BOOL(WINAPI* VirtualProtectEx_t)(HANDLE, LPVOID, SIZE_T, DWORD, PDWORD);
-typedef HANDLE(WINAPI* CreateRemoteThread_t)(HANDLE, LPSECURITY_ATTRIBUTES, SIZE_T, LPTHREAD_START_ROUTINE, LPVOID, DWORD, LPDWORD);
-typedef HANDLE(WINAPI* OpenProcess_t)(DWORD, BOOL, DWORD);
+typedef struct {
+    HANDLE UniqueProcess;
+    HANDLE UniqueThread;
+} PEREGRINE_CLIENT_ID;
+typedef NTSTATUS(NTAPI* NtOpenProcess_t)(PHANDLE, ACCESS_MASK, PVOID, PEREGRINE_CLIENT_ID*);
+typedef NTSTATUS(NTAPI* NtAllocateVirtualMemory_t)(HANDLE, PVOID*, ULONG_PTR, PSIZE_T, ULONG, ULONG);
+typedef NTSTATUS(NTAPI* NtProtectVirtualMemory_t)(HANDLE, PVOID*, PSIZE_T, ULONG, PULONG);
+typedef NTSTATUS(NTAPI* NtCreateThreadEx_t)(PHANDLE, ACCESS_MASK, PVOID, HANDLE, PVOID, PVOID,
+                                            ULONG, SIZE_T, SIZE_T, SIZE_T, PVOID);
 #if !PEREGRINE_IS_SENSOR
 typedef LONG(NTAPI* NtSetContextThread_t)(HANDLE, PCONTEXT);
 #endif
 
-static NtReadVirtualMemory_t    oNtReadVirtualMemory = nullptr;
-static NtWriteVirtualMemory_t   oNtWriteVirtualMemory = nullptr;
-static VirtualAllocEx_t         oVirtualAllocEx = nullptr;
-static VirtualProtectEx_t       oVirtualProtectEx = nullptr;
-static CreateRemoteThread_t     oCreateRemoteThread = nullptr;
-static OpenProcess_t            oOpenProcess = nullptr;
+static NtReadVirtualMemory_t     oNtReadVirtualMemory = nullptr;
+static NtWriteVirtualMemory_t    oNtWriteVirtualMemory = nullptr;
+static NtOpenProcess_t           oNtOpenProcess = nullptr;
+static NtAllocateVirtualMemory_t oNtAllocateVirtualMemory = nullptr;
+static NtProtectVirtualMemory_t  oNtProtectVirtualMemory = nullptr;
+static NtCreateThreadEx_t        oNtCreateThreadEx = nullptr;
 #if !PEREGRINE_IS_SENSOR
-static NtSetContextThread_t     oNtSetContextThread = nullptr;
+static NtSetContextThread_t      oNtSetContextThread = nullptr;
 #endif
 
 // ============================================================
@@ -79,9 +86,10 @@ static NtSetContextThread_t     oNtSetContextThread = nullptr;
 // ============================================================
 //
 // Every hook: call through, run the call-stack check unconditionally, then
-// report the operation if it targets another process. Reports go through
-// ipc_log_event_limited (per event + target PID), so an API called in a loop
-// yields a few lines plus a suppressed count instead of a flood.
+// report the operation if it targets a protected game process (the set the
+// GUI publishes; see protected.h). Reports go through ipc_log_event_limited
+// (per event + target PID), so an API called in a loop yields a few lines
+// plus a suppressed count instead of a flood.
 
 // A hook must be invisible to its caller: everything it does after the real
 // call (PID lookups, the pipe write) may change the thread's last-error value,
@@ -121,7 +129,7 @@ static NTSTATUS NTAPI HookNtReadVirtualMemory(HANDLE hProcess, PVOID base, PVOID
     KeepLastError keep;
     DWORD targetPID = TargetPidOf(hProcess);
     callstack_check("NtReadVirtualMemory", targetPID);
-    if (targetPID != PID) {
+    if (targetPID != PID && ProtectedPidsContains(targetPID)) {
         ipc_log_event_limited("ReadProcessMemory", NULL, targetPID,
             "\"callerPID\":%lu,\"targetPID\":%lu,\"address\":%llu,\"size\":%llu",
             PID, targetPID, (unsigned long long)(ULONG_PTR)base, (unsigned long long)size);
@@ -134,7 +142,7 @@ static NTSTATUS NTAPI HookNtWriteVirtualMemory(HANDLE hProcess, PVOID base, PVOI
     KeepLastError keep;
     DWORD targetPID = TargetPidOf(hProcess);
     callstack_check("NtWriteVirtualMemory", targetPID);
-    if (targetPID != PID) {
+    if (targetPID != PID && ProtectedPidsContains(targetPID)) {
         ipc_log_event_limited("WriteProcessMemory", NULL, targetPID,
             "\"callerPID\":%lu,\"targetPID\":%lu,\"address\":%llu,\"size\":%llu",
             PID, targetPID, (unsigned long long)(ULONG_PTR)base, (unsigned long long)size);
@@ -142,60 +150,87 @@ static NTSTATUS NTAPI HookNtWriteVirtualMemory(HANDLE hProcess, PVOID base, PVOI
     return status;
 }
 
-static LPVOID WINAPI HookVirtualAllocEx(HANDLE hProcess, LPVOID lpAddr, SIZE_T dwSize, DWORD flType, DWORD flProtect) {
-    LPVOID result = oVirtualAllocEx(hProcess, lpAddr, dwSize, flType, flProtect);
+// Same access the kernel ObCallback reports (obCallback.c DANGEROUS_PROCESS_ACCESS),
+// including not-yet-resolved generic / MAXIMUM_ALLOWED requests.
+static const DWORD DANGEROUS_PROCESS_ACCESS =
+    0x0001 | 0x0002 | 0x0008 | 0x0010 | 0x0020 | 0x0040 | 0x0200 | 0x0800 |
+    MAXIMUM_ALLOWED | GENERIC_ALL | GENERIC_EXECUTE | GENERIC_WRITE | GENERIC_READ;
+
+static NTSTATUS NTAPI HookNtOpenProcess(PHANDLE ProcessHandle, ACCESS_MASK DesiredAccess,
+    PVOID ObjectAttributes, PEREGRINE_CLIENT_ID* ClientId) {
+    NTSTATUS status = oNtOpenProcess(ProcessHandle, DesiredAccess, ObjectAttributes, ClientId);
     KeepLastError keep;
-    DWORD targetPID = TargetPidOf(hProcess);
-    callstack_check("VirtualAllocEx", targetPID);
-    if (targetPID != PID) {
+    DWORD targetPID = 0;
+    if (ClientId)
+        targetPID = (DWORD)(ULONG_PTR)ClientId->UniqueProcess;
+    else if (NT_SUCCESS(status) && ProcessHandle && *ProcessHandle)
+        targetPID = TargetPidOf(*ProcessHandle);
+    callstack_check("NtOpenProcess", targetPID);
+    if (targetPID != PID && (DesiredAccess & DANGEROUS_PROCESS_ACCESS) &&
+        ProtectedPidsContains(targetPID)) {
+        ipc_log_event_limited("OpenProcess", NULL, targetPID,
+            "\"callerPID\":%lu,\"targetPID\":%lu,\"access\":\"0x%08X\"",
+            PID, targetPID, (DWORD)DesiredAccess);
+    }
+    return status;
+}
+
+static NTSTATUS NTAPI HookNtAllocateVirtualMemory(HANDLE ProcessHandle, PVOID* BaseAddress,
+    ULONG_PTR ZeroBits, PSIZE_T RegionSize, ULONG AllocationType, ULONG Protect) {
+    NTSTATUS status = oNtAllocateVirtualMemory(ProcessHandle, BaseAddress, ZeroBits,
+        RegionSize, AllocationType, Protect);
+    KeepLastError keep;
+    DWORD targetPID = TargetPidOf(ProcessHandle);
+    callstack_check("NtAllocateVirtualMemory", targetPID);
+    if (targetPID != PID && ProtectedPidsContains(targetPID)) {
+        ULONG_PTR address = 0, size = 0;
+        if (NT_SUCCESS(status)) {
+            if (BaseAddress) address = (ULONG_PTR)*BaseAddress;
+            if (RegionSize) size = (ULONG_PTR)*RegionSize;
+        }
         ipc_log_event_limited("VirtualAllocEx", NULL, targetPID,
             "\"callerPID\":%lu,\"targetPID\":%lu,\"address\":%llu,\"size\":%llu,\"protect\":\"0x%08X\"",
-            PID, targetPID, (unsigned long long)(ULONG_PTR)result, (unsigned long long)dwSize, flProtect);
+            PID, targetPID, (unsigned long long)address, (unsigned long long)size, Protect);
     }
-    return result;
+    return status;
 }
 
-static BOOL WINAPI HookVirtualProtectEx(HANDLE hProcess, LPVOID lpAddr, SIZE_T dwSize, DWORD flNew, PDWORD lpflOld) {
-    BOOL result = oVirtualProtectEx(hProcess, lpAddr, dwSize, flNew, lpflOld);
+static NTSTATUS NTAPI HookNtProtectVirtualMemory(HANDLE ProcessHandle, PVOID* BaseAddress,
+    PSIZE_T RegionSize, ULONG NewProtect, PULONG OldProtect) {
+    NTSTATUS status = oNtProtectVirtualMemory(ProcessHandle, BaseAddress, RegionSize,
+        NewProtect, OldProtect);
     KeepLastError keep;
-    DWORD targetPID = TargetPidOf(hProcess);
-    callstack_check("VirtualProtectEx", targetPID);
-    if (targetPID != PID) {
+    DWORD targetPID = TargetPidOf(ProcessHandle);
+    callstack_check("NtProtectVirtualMemory", targetPID);
+    if (targetPID != PID && ProtectedPidsContains(targetPID)) {
+        ULONG_PTR address = 0, size = 0;
+        if (NT_SUCCESS(status)) {
+            if (BaseAddress) address = (ULONG_PTR)*BaseAddress;
+            if (RegionSize) size = (ULONG_PTR)*RegionSize;
+        }
         ipc_log_event_limited("VirtualProtectEx", NULL, targetPID,
             "\"callerPID\":%lu,\"targetPID\":%lu,\"address\":%llu,\"size\":%llu,\"newProtect\":\"0x%08X\"",
-            PID, targetPID, (unsigned long long)(ULONG_PTR)lpAddr, (unsigned long long)dwSize, flNew);
+            PID, targetPID, (unsigned long long)address, (unsigned long long)size, NewProtect);
     }
-    return result;
+    return status;
 }
 
-static HANDLE WINAPI HookCreateRemoteThread(HANDLE hProcess, LPSECURITY_ATTRIBUTES lpAttr, SIZE_T dwStackSize,
-    LPTHREAD_START_ROUTINE lpStart, LPVOID lpParam, DWORD dwFlags, LPDWORD lpTid) {
-    HANDLE result = oCreateRemoteThread(hProcess, lpAttr, dwStackSize, lpStart, lpParam, dwFlags, lpTid);
+static NTSTATUS NTAPI HookNtCreateThreadEx(PHANDLE ThreadHandle, ACCESS_MASK DesiredAccess,
+    PVOID ObjectAttributes, HANDLE ProcessHandle, PVOID StartRoutine, PVOID Argument,
+    ULONG CreateFlags, SIZE_T ZeroBits, SIZE_T StackSize, SIZE_T MaximumStackSize,
+    PVOID AttributeList) {
+    NTSTATUS status = oNtCreateThreadEx(ThreadHandle, DesiredAccess, ObjectAttributes,
+        ProcessHandle, StartRoutine, Argument, CreateFlags, ZeroBits, StackSize,
+        MaximumStackSize, AttributeList);
     KeepLastError keep;
-    DWORD targetPID = TargetPidOf(hProcess);
-    callstack_check("CreateRemoteThread", targetPID);
-    if (targetPID != PID) {
+    DWORD targetPID = TargetPidOf(ProcessHandle);
+    callstack_check("NtCreateThreadEx", targetPID);
+    if (targetPID != PID && ProtectedPidsContains(targetPID)) {
         ipc_log_event_limited("CreateRemoteThread", NULL, targetPID,
             "\"callerPID\":%lu,\"targetPID\":%lu,\"startAddress\":%llu",
-            PID, targetPID, (unsigned long long)(ULONG_PTR)lpStart);
+            PID, targetPID, (unsigned long long)(ULONG_PTR)StartRoutine);
     }
-    return result;
-}
-
-static HANDLE WINAPI HookOpenProcess(DWORD dwAccess, BOOL bInherit, DWORD dwPID) {
-    HANDLE result = oOpenProcess(dwAccess, bInherit, dwPID);
-    KeepLastError keep;
-    callstack_check("OpenProcess", dwPID);
-    // Same access the kernel ObCallback reports (obCallback.c DANGEROUS_PROCESS_ACCESS),
-    // including not-yet-resolved generic / MAXIMUM_ALLOWED requests.
-    const DWORD DANGEROUS = 0x0001 | 0x0002 | 0x0008 | 0x0010 | 0x0020 | 0x0040 | 0x0200 | 0x0800 |
-                            MAXIMUM_ALLOWED | GENERIC_ALL | GENERIC_EXECUTE | GENERIC_WRITE | GENERIC_READ;
-    if (dwPID != PID && (dwAccess & DANGEROUS)) {
-        ipc_log_event_limited("OpenProcess", NULL, dwPID,
-            "\"callerPID\":%lu,\"targetPID\":%lu,\"access\":\"0x%08X\"",
-            PID, dwPID, dwAccess);
-    }
-    return result;
+    return status;
 }
 
 #if !PEREGRINE_IS_SENSOR
@@ -216,7 +251,7 @@ static LONG NTAPI HookNtSetContextThread(HANDLE hThread, PCONTEXT ctx) {
     if (setsBreakpoint) {
         DWORD targetPID = GetProcessIdOfThread(hThread);
         callstack_check("NtSetContextThread", targetPID);
-        if (targetPID == PID) {
+        if (targetPID == PID && ProtectedPidsContains(PID)) {
             ipc_log_event_limited("DebugRegisterSet", NULL, PID,
                 "\"callerPID\":%lu,\"threadId\":%lu,\"dr7\":\"0x%llX\"",
                 PID, (unsigned long)GetThreadId(hThread), (unsigned long long)ctx->Dr7);
@@ -237,11 +272,8 @@ static void HookExport(HMODULE mod, LPCSTR name, void** pReal, void* hook) {
     }
 }
 
-// Try hooking in primary module first, fall back to secondary
-static bool InstallHook(HMODULE primary, HMODULE fallback, LPCSTR name, void** pReal, void* hook) {
-    HookExport(primary, name, pReal, hook);
-    if (!*pReal && fallback)
-        HookExport(fallback, name, pReal, hook);
+static bool InstallHook(HMODULE mod, LPCSTR name, void** pReal, void* hook) {
+    HookExport(mod, name, pReal, hook);
     if (*pReal) {
         DebugLog("[PeregrineDLL] Hooked %s\n", name);
         return true;
@@ -254,6 +286,62 @@ static bool InstallHook(HMODULE primary, HMODULE fallback, LPCSTR name, void** p
 // Init
 // ============================================================
 
+// The kernel injects us at kernel32 load, while the main thread is still in
+// the loader's initial import pass. Installing hooks then lets the loader hit
+// a hooked Nt* call while it holds its internal SRW lock; the hook's
+// callstack_check -> RtlCaptureStackBackTrace -> RtlVirtualUnwind re-enters
+// that lock on the same thread and deadlocks the process. Wait until the
+// initial loader pass is over (main thread executing the exe itself) before
+// patching anything.
+static DWORD g_main_thread_id = 0;
+
+static BOOL ModuleBounds(HMODULE mod, ULONG_PTR* pBase, ULONG_PTR* pEnd) {
+    if (!mod) return FALSE;
+    IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)mod;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return FALSE;
+    IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)((BYTE*)mod + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return FALSE;
+    *pBase = (ULONG_PTR)mod;
+    *pEnd = (ULONG_PTR)mod + nt->OptionalHeader.SizeOfImage;
+    return TRUE;
+}
+
+static BOOL MainThreadReachedExe(void) {
+    if (!g_main_thread_id) return FALSE;
+    ULONG_PTR exeBase = 0, exeEnd = 0;
+    if (!ModuleBounds(GetModuleHandleW(NULL), &exeBase, &exeEnd)) return FALSE;
+    HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
+                           FALSE, g_main_thread_id);
+    if (!th) return FALSE;
+    if (SuspendThread(th) == (DWORD)-1) { CloseHandle(th); return FALSE; }
+    CONTEXT ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.ContextFlags = CONTEXT_CONTROL;
+    BOOL ok = GetThreadContext(th, &ctx);
+    ResumeThread(th);
+    CloseHandle(th);
+    if (!ok) return FALSE;
+    return ctx.Rip >= exeBase && ctx.Rip < exeEnd;
+}
+
+static void WaitForProcessBoot(void) {
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    typedef LONG (NTAPI *LdrLockLoaderLock_t)(ULONG, PULONG, PULONG_PTR);
+    typedef LONG (NTAPI *LdrUnlockLoaderLock_t)(ULONG, ULONG_PTR);
+    LdrLockLoaderLock_t lockFn = ntdll ? (LdrLockLoaderLock_t)GetProcAddress(ntdll, "LdrLockLoaderLock") : NULL;
+    LdrUnlockLoaderLock_t unlockFn = ntdll ? (LdrUnlockLoaderLock_t)GetProcAddress(ntdll, "LdrUnlockLoaderLock") : NULL;
+    if (lockFn && unlockFn) {
+        ULONG_PTR cookie = 0;
+        ULONG disposition = 0;
+        if (lockFn(0, &disposition, &cookie) >= 0)
+            unlockFn(0, cookie);
+    }
+    for (int i = 0; i < 100; i++) {
+        if (MainThreadReachedExe()) break;
+        Sleep(20);
+    }
+}
+
 static DWORD WINAPI InitThread(LPVOID) {
     if (InterlockedCompareExchange(&g_inited, 1, 0) != 0) return 0;
 #if PEREGRINE_IS_SENSOR
@@ -262,38 +350,37 @@ static DWORD WINAPI InitThread(LPVOID) {
     DebugLog("[PeregrineDLL] InitThread GAME started (PID=%lu)\n", PID);
 #endif
 
+    WaitForProcessBoot();
+
     if (MH_Initialize() != MH_OK) {
         DebugLog("[PeregrineDLL] MH_Initialize failed\n");
         return 0;
     }
 
-    HMODULE kb    = GetModuleHandleW(L"KernelBase.dll");
-    HMODULE k32   = GetModuleHandleW(L"kernel32.dll");
     HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
 
     // Keep this list in sync with SELF_HOOKED_EXPORTS in
     // peregrine-tauri/src-tauri/src/detections/patch.rs (module integrity
     // excuses exactly these prologues as our own hooks).
 
-    // Memory access hooks (both roles) — ntdll only, see HookNtReadVirtualMemory.
-    InstallHook(ntdll, NULL, "NtReadVirtualMemory",  (void**)&oNtReadVirtualMemory,  (void*)HookNtReadVirtualMemory);
-    InstallHook(ntdll, NULL, "NtWriteVirtualMemory", (void**)&oNtWriteVirtualMemory, (void*)HookNtWriteVirtualMemory);
-
-    // Memory manipulation hooks
-    InstallHook(kb, k32, "VirtualAllocEx",   (void**)&oVirtualAllocEx,   (void*)HookVirtualAllocEx);
-    InstallHook(kb, k32, "VirtualProtectEx", (void**)&oVirtualProtectEx, (void*)HookVirtualProtectEx);
-
-    // Thread/process hooks
-    InstallHook(kb, k32, "CreateRemoteThread", (void**)&oCreateRemoteThread, (void*)HookCreateRemoteThread);
-    InstallHook(kb, k32, "OpenProcess",        (void**)&oOpenProcess,        (void*)HookOpenProcess);
+    // Everything is hooked at the ntdll layer: KernelBase/kernel32 wrappers
+    // (OpenProcess, VirtualAllocEx, VirtualProtectEx, CreateRemoteThread,
+    // Read/WriteProcessMemory) all end up in these exports, so one layer
+    // covers both the high-level callers and direct ntdll callers.
+    callstack_init();
+    InstallHook(ntdll, "NtReadVirtualMemory",     (void**)&oNtReadVirtualMemory,     (void*)HookNtReadVirtualMemory);
+    InstallHook(ntdll, "NtWriteVirtualMemory",    (void**)&oNtWriteVirtualMemory,    (void*)HookNtWriteVirtualMemory);
+    InstallHook(ntdll, "NtOpenProcess",           (void**)&oNtOpenProcess,           (void*)HookNtOpenProcess);
+    InstallHook(ntdll, "NtAllocateVirtualMemory", (void**)&oNtAllocateVirtualMemory, (void*)HookNtAllocateVirtualMemory);
+    InstallHook(ntdll, "NtProtectVirtualMemory",  (void**)&oNtProtectVirtualMemory,  (void*)HookNtProtectVirtualMemory);
+    InstallHook(ntdll, "NtCreateThreadEx",        (void**)&oNtCreateThreadEx,        (void*)HookNtCreateThreadEx);
 
 #if !PEREGRINE_IS_SENSOR
     // Game only: VEH handler / hardware breakpoint detection (hwbp.c)
-    InstallHook(ntdll, NULL, "NtSetContextThread", (void**)&oNtSetContextThread, (void*)HookNtSetContextThread);
-    InstallHook(ntdll, NULL, "RtlAddVectoredExceptionHandler", (void**)&hwbp_orig_add_veh, (void*)hwbp_hook_add_veh);
+    InstallHook(ntdll, "NtSetContextThread", (void**)&oNtSetContextThread, (void*)HookNtSetContextThread);
+    InstallHook(ntdll, "RtlAddVectoredExceptionHandler", (void**)&hwbp_orig_add_veh, (void*)hwbp_hook_add_veh);
 #endif
 
-    callstack_init();
 #if !PEREGRINE_IS_SENSOR
     hwbp_init();
 #endif
@@ -335,6 +422,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
     switch (ul_reason_for_call) {
     case DLL_PROCESS_ATTACH: {
         DisableThreadLibraryCalls(hModule);
+        g_main_thread_id = GetCurrentThreadId();
         HANDLE th = CreateThread(NULL, 0, InitThread, NULL, 0, NULL);
         if (th) CloseHandle(th);
         break;

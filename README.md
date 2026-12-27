@@ -115,7 +115,7 @@ Rate limits sit on the **report**, never on the detection, and always carry a `s
 - **Driver trust is first-come.** A process that asks for trust before the GUI does gets it; the GUI then refuses to run and reports it, but the race itself is not prevented (it would take verifying the requestor's image signature).
 - **VEH / hardware-breakpoint detection polls.** An unbacked handler registered through the API is reported immediately; one linked into the list by hand, and breakpoints set from another process, are seen by the 2 s scan — something set and removed within that window is missed. A handler placed inside a loaded image (e.g. a code cave in a legitimate DLL) is not flagged by this check.
 - **File self-defense is by name.** It covers the AC files inside a directory named `Peregrine` and that directory itself; renaming a *parent* directory is not covered, so deploy directly under a volume root (`C:\Peregrine`).
-- **Scans are on demand** (Modules, IAT/EAT, Threads, VAD, YARA, Blacklist, Overlay). A cheat that acts between two button presses is not seen by them.
+- **Continuous scans** re-run Modules, Threads, VAD and YARA only against the kernel's **protected PIDs** (first pass 15 s after the GUI loads, then every 60 s; each finding reported once until it disappears and returns). Manual scans remain on demand. A cheat that acts and vanishes entirely between two passes is still not seen.
 - **Name-based checks remain** in the process/driver blacklists, the ETW-TI system-caller filter and the AC file list (`\Peregrine\<name>`); renaming defeats the blacklists.
 - **Overlay detection** only sees separate top-level windows, not rendering hooked into the game's own swapchain.
 - `rules.yar` is a demonstration rule for the test tools, not a signature set.
@@ -126,10 +126,10 @@ Rate limits sit on the **report**, never on the detection, and always carry a `s
 |---|-----------|-----------|
 | 1 | **Module Integrity** | `.text` section SHA-256: disk vs memory, relocation-aware; PeregrineDLL MinHook sites are excluded only if their detour **verifiably ends in our own DLL** (logged as `ok self-hooks`) — a foreign hook on the same export is tamper |
 | 2 | **IAT/EAT Hook Detection** | PE import/export table scanning for entries outside known modules |
-| 3 | **External Memory Access** | **Sensor DLL** (in cheat) and/or Game DLL hooks: NtRead/NtWriteVirtualMemory (covers RPM/WPM, one event per op), VirtualAllocEx/VirtualProtectEx/CreateRemoteThread/OpenProcess; also ObCallback + ETW-TI without any DLL. Bypassed by direct syscalls |
+| 3 | **External Memory Access** | **Sensor DLL** (in cheat) and/or Game DLL hooks: ntdll-only MinHook layer — NtReadVirtualMemory, NtWriteVirtualMemory, NtOpenProcess, NtAllocateVirtualMemory, NtProtectVirtualMemory, NtCreateThreadEx (covers RPM/WPM, one event per op, VirtualAllocEx/VirtualProtectEx/CreateRemoteThread/OpenProcess); reports only when the target is in the kernel's protected set (published to the DLL via `Local\PeregrineProtectedPids`). Also ObCallback + ETW-TI without any DLL. Bypassed by direct syscalls |
 | 3b | **Call Stack Validation** | `RtlCaptureStackBackTrace` on every hooked call (never rate-limited — only the report is) — flags callers in `MEM_PRIVATE` executable memory |
 | 4 | **Thread & Shellcode Detection** | Kernel `thread_create` (start address) + userland scan: suspend → `GetThreadContext` → RIP/start vs modules |
-| 5 | **Handle Access Monitoring** | Kernel ObCallback on **process and thread** handle create/duplicate with dangerous access (incl. `VM_READ`, thread `SET_CONTEXT`/`SUSPEND_RESUME`, `MAXIMUM_ALLOWED`); per caller→target report rate limit with `suppressed` count |
+| 5 | **Handle Access Monitoring** | Kernel ObCallback on **process and thread** handle create/duplicate with dangerous access (incl. `VM_READ`, thread `SET_CONTEXT`/`SUSPEND_RESUME`, `MAXIMUM_ALLOWED`); dangerous bits are reported (original requested mask) **and stripped** from the granted handle for non-trusted callers; per caller→target report rate limit with `suppressed` count |
 | 6 | **Process Blacklist** | Keyword scan against running process paths |
 | 7 | **Driver Blacklist** | Ring-0 enumeration of loaded kernel drivers |
 | 8 | **ObCallback Enumeration** | Ring-0 scan of registered object callbacks |
@@ -148,7 +148,7 @@ Rate limits sit on the **report**, never on the detection, and always carry a `s
 |--|----------|------------|
 | Deploy names | `PeregrineGame_x64/x86.dll` | `PeregrineSensor_x64/x86.dll` |
 | Inject targets | Full image path of the game | Full image path of the cheat / tool |
-| Hooks | Full set (NtRead/NtWrite/VAEx/…/OpenProcess) + `NtSetContextThread` + `RtlAddVectoredExceptionHandler` | Same external hooks; **no** `NtSetContextThread` / VEH hook |
+| Hooks | ntdll-only set: NtRead/NtWriteVirtualMemory, NtOpenProcess, NtAllocate/NtProtectVirtualMemory, NtCreateThreadEx + `NtSetContextThread` + `RtlAddVectoredExceptionHandler` | Same external ntdll hooks; **no** `NtSetContextThread` / VEH hook |
 | VEH / hardware-breakpoint detection | Yes | No |
 | Callstack on hooks | Yes | Yes |
 | Auto-protect (PROTECTED, never TRUSTED) | Yes (on inject success) | **No** |
@@ -181,7 +181,7 @@ Approach adapted from [OpenEDR](https://github.com/ComodoSecurity/openedr) injec
 
 **VAD after inject:** the Game DLL's MinHook trampolines live in a small private `EXECUTE_READWRITE` page, which is exactly what a VAD scan looks for. The GUI identifies that page by following the hooks it has verified (hooked export → relay → detour inside our DLL; on x86, the trampoline's jump back into the hooked export) and logs it as `Peregrine's own hook trampolines`; every other executable private region is reported. The inject path itself allocates no executable memory.
 
-**Module integrity after inject:** `ntdll` / `KernelBase` (and optionally `kernel32`) fail a naive disk-vs-memory `.text` hash because the Game DLL patches API prologues. The checker masks those export sites (same list as `dllmain.cpp` hooks) — but only where the patched prologue really jumps into our own DLL, loaded from the GUI's directory — and re-hashes; everything else is reported as **tamper**. UI shows `[ok self-hooks] … (MinHook excluded)` when the only diffs were verified self-hooks.
+**Module integrity after inject:** `ntdll` fails a naive disk-vs-memory `.text` hash because the Game DLL patches the hooked exports' prologues (KernelBase/kernel32 are no longer hooked, so they hash clean). The checker masks those export sites (same list as `dllmain.cpp` hooks) — but only where the patched prologue really jumps into our own DLL, loaded from the GUI's directory — and re-hashes; everything else is reported as **tamper**. UI shows `[ok self-hooks] … (MinHook excluded)` when the only diffs were verified self-hooks.
 
 **IOCTL notes:** command `14` clears **all** injection targets (Game + Sensor) and disables injection. Commands `10` / `17` take the target's NT path (UTF-16LE). Command `18` trusts the calling process (exclusive, see *Detection scope*) and is the only request an untrusted process may send. `0x803` (`QUERY_INJECTED`) answers whether the kernel injected a given PID and with which role; `0x804` (`QUERY_STATE`) returns the protected PIDs and inject targets as JSON. A rejected command fails the IOCTL with its NTSTATUS — the GUI no longer assumes success. Full list: `COMS_COMMAND` in `Coms.h`.
 

@@ -1,8 +1,10 @@
 mod driver_comm;
 mod ipc;
+mod continuous;
 mod detections;
 mod etw_ti;
 mod hwid;
+mod protected_pids;
 
 use driver_comm::{DllArch, DriverHandle, InjectRole};
 use serde::Serialize;
@@ -86,7 +88,8 @@ fn ui_ready(app: AppHandle, state: tauri::State<'_, SharedBackendStatus>) {
     let status = state.inner().clone();
     STARTED.call_once(move || {
         start_driver_polling(app.clone(), status.clone());
-        start_ipc_polling(app, status);
+        start_ipc_polling(app.clone(), status);
+        continuous::start(app);
     });
 }
 
@@ -100,6 +103,9 @@ fn connect_driver() -> Result<String, String> {
     let h = open_trusted()?;
 
     let mut msg = format!("connected (GUI PID {} trusted)", std::process::id());
+    if let Ok(st) = h.query_state() {
+        protected_pids::publish_from_state(&st);
+    }
 
     let exe_dir = std::env::current_exe()
         .ok()
@@ -168,22 +174,30 @@ fn connect_driver() -> Result<String, String> {
 /// restart while the driver kept running).
 #[tauri::command]
 fn kernel_state() -> Result<serde_json::Value, String> {
-    DriverHandle::open()?.query_state()
+    let st = DriverHandle::open()?.query_state()?;
+    protected_pids::publish_from_state(&st);
+    Ok(st)
 }
 
 #[tauri::command]
 fn add_pid(pid: u32) -> Result<(), String> {
-    DriverHandle::open()?.protect_pid(pid)
+    DriverHandle::open()?.protect_pid(pid)?;
+    protected_pids::refresh_from_driver();
+    Ok(())
 }
 
 #[tauri::command]
 fn remove_pid(pid: u32) -> Result<(), String> {
-    DriverHandle::open()?.unprotect_pid(pid)
+    DriverHandle::open()?.unprotect_pid(pid)?;
+    protected_pids::refresh_from_driver();
+    Ok(())
 }
 
 #[tauri::command]
 fn clear_pids() -> Result<(), String> {
-    DriverHandle::open()?.clear_protected()
+    DriverHandle::open()?.clear_protected()?;
+    protected_pids::publish_protected(&[]);
+    Ok(())
 }
 
 #[tauri::command]
@@ -362,6 +376,10 @@ const DRIVER_IDLE_POLL: std::time::Duration = std::time::Duration::from_millis(5
 const DRIVER_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 /// How often the SCM is asked whether a stop of the driver is pending.
 const DRIVER_SCM_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
+/// How often the protected-PID shared section is refreshed from the kernel.
+/// Auto-protect on inject and process exits happen in the kernel without a GUI
+/// command, so the DLL-facing set follows the kernel on a timer.
+const PROTECTED_REFRESH: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Drains kernel events and doubles as the driver heartbeat: every poll is a
 /// full IOCTL round-trip, so the first failed one flips the UI to
@@ -371,6 +389,7 @@ fn start_driver_polling(app: AppHandle, status: SharedBackendStatus) {
         let mut poll_handle: Option<DriverHandle> = None;
         let mut stop_pending = false;
         let mut last_scm_check = std::time::Instant::now();
+        let mut last_prot_refresh = std::time::Instant::now();
 
         loop {
             // A requested stop stays pending behind our open handle and is
@@ -401,6 +420,14 @@ fn start_driver_polling(app: AppHandle, status: SharedBackendStatus) {
                 },
             };
 
+            if last_prot_refresh.elapsed() >= PROTECTED_REFRESH {
+                last_prot_refresh = std::time::Instant::now();
+                match handle.query_state() {
+                    Ok(st) => protected_pids::publish_from_state(&st),
+                    Err(_) => protected_pids::publish_protected(&[]),
+                }
+            }
+
             match handle.recv_event() {
                 Ok(Some(raw)) => {
                     set_channel_status(&app, &status, Channel::Driver, true, "online".into());
@@ -414,6 +441,7 @@ fn start_driver_polling(app: AppHandle, status: SharedBackendStatus) {
                 Err(e) => {
                     eprintln!("[DBG] DRV poll error: {}", e);
                     set_channel_status(&app, &status, Channel::Driver, false, e);
+                    protected_pids::publish_protected(&[]);
                     poll_handle = None;
                     std::thread::sleep(DRIVER_RETRY);
                 }

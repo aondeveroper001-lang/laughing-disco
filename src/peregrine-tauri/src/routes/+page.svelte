@@ -567,6 +567,68 @@
     return count > 0 ? ` (+${count} identical suppressed)` : "";
   }
 
+  // OS polling services open read handles to every process on a timer
+  // (WmiPrvSE ~every 2 s, gaming services). That is telemetry, not a cheat.
+  // caller_name is EPROCESS.ImageFileName: max 15 chars, so compare the stem.
+  const HANDLE_NOISE_STEMS = ["wmiprvse", "wmic", "gameservices", "wbemtest"];
+  const handleNoisePids = new Set<number>();
+
+  function isHandleNoiseCaller(name: unknown): boolean {
+    const stem = String(name ?? "").toLowerCase().split(".")[0];
+    return stem !== "" && HANDLE_NOISE_STEMS.includes(stem);
+  }
+
+  // Periodic backend scans against the kernel's protected PIDs (continuous.rs):
+  // findings arrive once as `auto-scan` events, clean passes stay silent.
+  // Auto-triggered VAD scans are flagged here so their clean/own-trampoline
+  // lines do not repeat every pass.
+  const autoScanSilentVad = new Set<number>();
+
+  function handleAutoScanEvent(d: any) {
+    if (!d) return;
+    switch (d.kind) {
+      case "module":
+        addLog(
+          `[Auto Module] TAMPER PID=${d.pid} ${d.path} mem=${String(d.mem_sha256 ?? "").slice(0, 8)} disk=${String(d.disk_sha256 ?? "").slice(0, 8)}`,
+          "tamper",
+        );
+        break;
+      case "thread": {
+        const startHex = d.start_address
+          ? `0x${Number(d.start_address).toString(16).toUpperCase()}`
+          : "?";
+        const ripHex = d.rip ? `0x${Number(d.rip).toString(16).toUpperCase()}` : "n/a";
+        if (d.suspicious)
+          addLog(
+            `[Auto Thread] SUSPICIOUS PID=${d.pid} TID=${d.tid} RIP=${ripHex} (${d.rip_module ?? "OUTSIDE_MODULES"}) Start=${startHex} (${d.start_module ?? "OUTSIDE_MODULES"})`,
+            "suspicious",
+          );
+        if (d.hwbp) {
+          const h = (v: any) => `0x${Number(v).toString(16).toUpperCase()}`;
+          addLog(
+            `[Auto Thread] HW BREAKPOINT PID=${d.pid} TID=${d.tid} DR7=${h(d.dr7)} DR0=${h(d.dr0)} DR1=${h(d.dr1)} DR2=${h(d.dr2)} DR3=${h(d.dr3)}`,
+            "suspicious",
+          );
+        }
+        break;
+      }
+      case "yara":
+        addLog(
+          `[Auto YARA] PID=${d.pid} ${d.rule_name} at ${d.address} (${d.region_protection} ${d.region_type}, ${d.match_length}B)`,
+          "sig",
+        );
+        break;
+      case "vad-own":
+        vadOwnRegions = {
+          pid: Number(d.pid),
+          bases: Array.isArray(d.bases) ? d.bases.map(Number) : [],
+          seen: 0,
+        };
+        autoScanSilentVad.add(Number(d.pid));
+        break;
+    }
+  }
+
   // Rate-limit image_load log spam (non-system paths preferred later; simple cap for now)
   let imageLoadBudget = 40;
   let imageLoadWindowStart = 0;
@@ -584,6 +646,8 @@
         // Silent: drop PID from UI protected list only (kernel already cleaned up).
         if (typeof d.pid === "number") {
           protectedPids = protectedPids.filter((p) => p !== d.pid);
+          handleNoisePids.delete(d.pid);
+          autoScanSilentVad.delete(d.pid);
         }
         break;
 
@@ -622,6 +686,10 @@
       }
 
       case "ob_callback": {
+        if (isHandleNoiseCaller(d.caller_name)) {
+          handleNoisePids.add(Number(d.caller_pid));
+          break;
+        }
         const raw = d.desired_access ?? "0x0";
         const access = typeof raw === "string" ? parseInt(raw, 16) : Number(raw);
         const isThread = d.type === "thread";
@@ -632,18 +700,27 @@
             ? ` handle goes to PID=${d.recipient_pid}`
             : "";
         const who = d.caller_name ? `${d.caller_name} (PID ${d.caller_pid})` : `PID=${d.caller_pid}`;
+        // Kernel strips dangerous bits before granting the handle; show what
+        // actually got through when the driver reports effective_access.
+        const effHex = typeof d.effective_access === "string" ? d.effective_access : null;
+        const eff = effHex ? parseInt(effHex, 16) >>> 0 : access >>> 0;
+        const enforceNote =
+          effHex && eff !== (access >>> 0)
+            ? ` [enforced: granted ${decodeAccess(eff, isThread ? THREAD_ACCESS_FLAGS : PROCESS_ACCESS_FLAGS) || "no dangerous bits"}]`
+            : "";
         // Read-only access to the process (AV, Task Manager, WMI do this all
         // the time) is still reported, but visually below anything that can
         // write to or control the game. The caller name is only a label.
         const readOnly = !isThread && flags === "VM_READ";
         addLog(
-          `[Handle Access] ${who} -> ${what} op=${d.op} [${flags}]${recipient}${suppressedNote(d.suppressed)}`,
+          `[Handle Access] ${who} -> ${what} op=${d.op} [${flags}]${recipient}${enforceNote}${suppressedNote(d.suppressed)}`,
           readOnly ? "info" : "handle",
         );
         break;
       }
 
       case "ob_callback_suppressed":
+        if (handleNoisePids.has(Number(d.caller_pid))) break;
         addLog(
           `[Handle Access] PID ${d.caller_pid} -> PID=${d.target_pid} (${d.type}): ${d.suppressed} repeated opens were rate-limited`,
           "handle",
@@ -754,6 +831,7 @@
         const base = parseInt(String(d.base), 16);
         if (vadOwnRegions.pid === d.pid && !d.has_pe_header && vadOwnRegions.bases.includes(base)) {
           vadOwnRegions.seen++;
+          if (autoScanSilentVad.has(Number(d.pid))) break;
           addLog(`[VAD] PID=${d.pid} ${d.base} size=${d.size} ${d.protection} — Peregrine's own hook trampolines (verified through the hook sites)`, "ok");
           break;
         }
@@ -764,9 +842,10 @@
       case "vad_scan_complete": {
         const own = vadOwnRegions.pid === d.pid ? vadOwnRegions.seen : 0;
         const suspicious = d.suspicious_count - own;
+        const silent = autoScanSilentVad.delete(Number(d.pid));
         if (suspicious > 0)
           addLog(`[VAD Scan] PID=${d.pid}: ${suspicious} suspicious region(s) found in ${d.regions_scanned} regions`, "vad");
-        else
+        else if (!silent)
           addLog(`[VAD Scan] PID=${d.pid}: Clean — ${d.regions_scanned} regions scanned`, "ok");
         break;
       }
@@ -905,6 +984,9 @@
     });
     await listen("etw-ti-event", (ev: any) => {
       try { handleEtwTiEvent(ev.payload); } catch (e) { console.error("etw-ti-event error:", e); }
+    });
+    await listen("auto-scan", (ev: any) => {
+      try { handleAutoScanEvent(ev.payload); } catch (e) { console.error("auto-scan error:", e); }
     });
     await listen("driver-status", (ev: any) => applyDriverStatus(ev.payload));
     await listen("ipc-status", (ev: any) => applyIpcStatus(ev.payload));
