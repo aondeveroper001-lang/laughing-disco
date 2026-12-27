@@ -321,7 +321,12 @@ static BOOL MainThreadReachedExe(void) {
     ResumeThread(th);
     CloseHandle(th);
     if (!ok) return FALSE;
-    return ctx.Rip >= exeBase && ctx.Rip < exeEnd;
+#ifdef _M_X64
+    ULONG_PTR ip = ctx.Rip;
+#else
+    ULONG_PTR ip = ctx.Eip;
+#endif
+    return ip >= exeBase && ip < exeEnd;
 }
 
 static void WaitForProcessBoot(void) {
