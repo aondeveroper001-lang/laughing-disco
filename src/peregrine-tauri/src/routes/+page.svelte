@@ -834,6 +834,15 @@
         addLog(`[ObCallback] Error scanning ${d.type}: ${d.error}`, "err");
         break;
 
+      case "ob_exempt_status":
+        // Which caller the handle strip tolerates. Unresolved anchor = the weaker name fallback is in force.
+        if (d.anchored) {
+          addLog(`[ObExempt] lsass anchored pid=${d.lsass_pid} - only lsass is exempt`, "ok");
+        } else {
+          addLog(`[ObExempt] ANCHOR UNRESOLVED (${d.reason ?? "?"}) - fallback in use: LocalSystem + name lsass.exe`, "suspicious");
+        }
+        break;
+
       case "system_check": {
         const check = d.check ?? "?";
         if (d.error) {

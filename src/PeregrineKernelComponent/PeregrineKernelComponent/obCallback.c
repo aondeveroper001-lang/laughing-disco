@@ -286,6 +286,32 @@ NTSYSAPI NTSTATUS NTAPI ZwQuerySystemInformation(
 
 static PEPROCESS g_ObLsassProcess = NULL;
 
+/* Why the anchor did not resolve, reported to the GUI at registration. The
+   fallback is weaker (a caller-chosen image name plus a LocalSystem token), so
+   a field report that only says "lsass got stripped" needs this to be readable. */
+typedef enum _OB_ANCHOR_RESULT {
+    ObAnchorOk = 0,
+    ObAnchorSizeQueryFailed,
+    ObAnchorNoBuffer,
+    ObAnchorQueryFailed,
+    ObAnchorNotFound,
+    ObAnchorLookupFailed,
+    ObAnchorNotLocalSystem,
+} OB_ANCHOR_RESULT;
+
+static const CHAR* ObAnchorReasonName(_In_ OB_ANCHOR_RESULT Result)
+{
+    switch (Result) {
+    case ObAnchorSizeQueryFailed: return "size query rejected";
+    case ObAnchorNoBuffer:        return "pool allocation failed";
+    case ObAnchorQueryFailed:     return "snapshot query failed";
+    case ObAnchorNotFound:        return "no lsass.exe in the snapshot";
+    case ObAnchorLookupFailed:    return "process lookup failed";
+    case ObAnchorNotLocalSystem:  return "lsass-named process is not LocalSystem";
+    default:                      return "anchored";
+    }
+}
+
 static BOOLEAN ObImageNameIsLsassW(_In_ PCUNICODE_STRING Name)
 {
     static const WCHAR Want[] = L"lsass.exe";
@@ -338,22 +364,22 @@ static BOOLEAN ObProcessRunsAsLocalSystem(_In_ PEPROCESS Process)
 
 /*
  * PASSIVE_LEVEL only: it walks a multi-megabyte buffer. The held reference is
- * what makes the compare unambiguous — a recycled PID cannot look like lsass,
+ * what makes the compare unambiguous - a recycled PID cannot look like lsass,
  * and if the real lsass goes away the pointer stops matching anything.
  */
-static VOID ObAnchorLsassProcess(VOID)
+static OB_ANCHOR_RESULT ObAnchorLsassProcess(VOID)
 {
     ULONG needed = 0;
     NTSTATUS status = ZwQuerySystemInformation(OB_SYSTEM_PROCESS_INFORMATION, NULL, 0, &needed);
     if (status != STATUS_INFO_LENGTH_MISMATCH || needed == 0 || needed > (64u << 20)) {
         DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_WARNING_LEVEL,
             "Peregrine: lsass anchor size 0x%08X needed=%lu\n", status, needed);
-        return;
+        return ObAnchorSizeQueryFailed;
     }
 
     PUCHAR buffer = (PUCHAR)ExAllocatePool2(POOL_FLAG_NON_PAGED, needed, OB_LSASS_POOL_TAG);
     if (!buffer)
-        return;
+        return ObAnchorNoBuffer;
 
     HANDLE lsassPid = NULL;
     status = ZwQuerySystemInformation(OB_SYSTEM_PROCESS_INFORMATION, buffer, needed, NULL);
@@ -372,28 +398,54 @@ static VOID ObAnchorLsassProcess(VOID)
     } else {
         DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_WARNING_LEVEL,
             "Peregrine: lsass anchor query 0x%08X\n", status);
+        ExFreePoolWithTag(buffer, OB_LSASS_POOL_TAG);
+        return ObAnchorQueryFailed;
     }
     ExFreePoolWithTag(buffer, OB_LSASS_POOL_TAG);
 
     if (lsassPid == NULL) {
         DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_WARNING_LEVEL,
             "Peregrine: lsass not found, exemption falls back to LocalSystem+name\n");
-        return;
+        return ObAnchorNotFound;
     }
 
     PEPROCESS proc = NULL;
     if (!NT_SUCCESS(PsLookupProcessByProcessId(lsassPid, &proc)) || !proc)
-        return;
+        return ObAnchorLookupFailed;
 
     if (!ObProcessRunsAsLocalSystem(proc)) {
         ObDereferenceObject(proc);
         DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_WARNING_LEVEL,
             "Peregrine: pid %lu is named lsass but is not LocalSystem, not anchored\n",
             (ULONG)(ULONG_PTR)lsassPid);
-        return;
+        return ObAnchorNotLocalSystem;
     }
 
     g_ObLsassProcess = proc;
+    return ObAnchorOk;
+}
+
+/*
+ * One row telling the operator which rule is in force. Queued by ComsSendToUser
+ * even with no reader attached, so the row written here at DriverEntry time is
+ * delivered to the first GUI that polls.
+ */
+static VOID ObReportExemptStatus(_In_ OB_ANCHOR_RESULT Result)
+{
+    CHAR json[192];
+    const ULONG pid = g_ObLsassProcess
+        ? (ULONG)(ULONG_PTR)PsGetProcessId(g_ObLsassProcess)
+        : 0;
+
+    if (Result == ObAnchorOk) {
+        RtlStringCchPrintfA(json, ARRAYSIZE(json),
+            "{ \"event\": \"ob_exempt_status\", \"anchored\": true, \"lsass_pid\": %lu }", pid);
+    } else {
+        RtlStringCchPrintfA(json, ARRAYSIZE(json),
+            "{ \"event\": \"ob_exempt_status\", \"anchored\": false, \"lsass_pid\": 0, "
+            "\"reason\": \"%s\" }", ObAnchorReasonName(Result));
+    }
+    ComsSendToUser(json, (ULONG)strlen(json));
 }
 
 /*
@@ -608,6 +660,7 @@ NTSTATUS createRegistration(void) {
        matching release in unregisterRegistration (DriverEntry's later failure paths call it
        too). PASSIVE_LEVEL here: DriverEntry is the only caller. The walk opens processes, so
        it runs with the PROTECTED set empty - nothing of ours fires during it. */
-    ObAnchorLsassProcess();
+    const OB_ANCHOR_RESULT anchor = ObAnchorLsassProcess();
+    ObReportExemptStatus(anchor);
     return status;
 }
