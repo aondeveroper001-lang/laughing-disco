@@ -95,7 +95,7 @@ static NTSTATUS FindProtectionOffset(void) {
     return STATUS_SUCCESS;
 }
 
-NTSTATUS ProtectionSetProcessPPL(_In_ HANDLE ProcessId) {
+NTSTATUS ProtectionSetProcessPPL(_In_ HANDLE ProcessId, _In_ BOOLEAN Audit) {
     NTSTATUS status;
     PEPROCESS process = NULL;
 
@@ -125,15 +125,17 @@ NTSTATUS ProtectionSetProcessPPL(_In_ HANDLE ProcessId) {
     PS_PROTECTION newProtection = { 0 };
     newProtection.u.Flags.Type = PsProtectedTypeProtectedLight;
     newProtection.u.Flags.Signer = PsProtectedSignerAntimalware;
-    newProtection.u.Flags.Audit = 0;
+    newProtection.u.Flags.Audit = Audit ? 1 : 0;
 
     // Apply protection
     __try {
         protection->u.Level = newProtection.u.Level;
-        KdPrint(("Peregrine: Set PID %lu to PPL (Type=%d, Signer=%d)\n",
+        KdPrint(("Peregrine: Set PID %lu to PPL (Type=%d, Signer=%d, Audit=%d, Level=0x%X)\n",
                  (ULONG)(ULONG_PTR)ProcessId,
                  (int)newProtection.u.Flags.Type,
-                 (int)newProtection.u.Flags.Signer));
+                 (int)newProtection.u.Flags.Signer,
+                 (int)newProtection.u.Flags.Audit,
+                 newProtection.u.Level));
         status = STATUS_SUCCESS;
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {

@@ -132,8 +132,17 @@ static NTSTATUS ComsHandleUserCommand(
 
     case ComsCmdSetPpl:
         status = ReadPidArg(Data, DataSize, &pid);
-        if (NT_SUCCESS(status))
-            status = ProtectionSetProcessPPL(pid);
+        if (NT_SUCCESS(status)) {
+            /* Optional field after the HANDLE-sized PID: bit0 = stamp in audit mode
+             * (PsProtectedType*Audit*) instead of enforcing it. The ETW-TI experiment needs a
+             * target that is protected for the emit gate but still openable, so the caller can
+             * tell set and stamp mode apart. Absent flag word = enforce, which is what the GUI
+             * has always sent. */
+            ULONG flags = 0;
+            if (payloadSize >= sizeof(HANDLE) + sizeof(ULONG))
+                RtlCopyMemory(&flags, payload + sizeof(HANDLE), sizeof(flags)); /* unaligned */
+            status = ProtectionSetProcessPPL(pid, (flags & 1) ? TRUE : FALSE);
+        }
         return status;
 
     case ComsCmdClearPpl:
