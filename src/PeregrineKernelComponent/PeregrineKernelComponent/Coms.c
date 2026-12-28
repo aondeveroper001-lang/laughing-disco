@@ -136,6 +136,12 @@ static NTSTATUS ComsHandleUserCommand(
             status = ProtectionSetProcessPPL(pid);
         return status;
 
+    case ComsCmdClearPpl:
+        status = ReadPidArg(Data, DataSize, &pid);
+        if (NT_SUCCESS(status))
+            status = ProtectionClearProcessPPL(pid);
+        return status;
+
     case ComsCmdScanDrivers:
         return DriverScanEnumerate();
 

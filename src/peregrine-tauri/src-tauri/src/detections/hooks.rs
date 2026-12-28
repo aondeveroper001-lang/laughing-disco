@@ -22,7 +22,7 @@ pub struct EatHook {
 
 pub fn check_iat_hooks(pid: u32) -> Result<Vec<IatHook>, String> {
     let proc = ProcessHandle::open(pid).ok_or("OpenProcess failed")?;
-    let modules = proc.modules();
+    let modules = proc.modules()?;
     let mut results = Vec::new();
 
     for m in &modules {
@@ -118,7 +118,7 @@ pub fn check_iat_hooks(pid: u32) -> Result<Vec<IatHook>, String> {
 
 pub fn check_eat_hooks(pid: u32) -> Result<Vec<EatHook>, String> {
     let proc = ProcessHandle::open(pid).ok_or("OpenProcess failed")?;
-    let modules = proc.modules();
+    let modules = proc.modules()?;
     let mut results = Vec::new();
 
     for m in &modules {

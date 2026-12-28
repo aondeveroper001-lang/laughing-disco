@@ -236,19 +236,26 @@ static int do_fakeveh_inject(HANDLE hProc)
 
 int main(int argc, char* argv[])
 {
+    /* Test harness: the caller reads this output while the run is still live to know the
+       breakpoints are armed before it fires the scan. Fully buffered stdout to a file stays
+       invisible until the tool exits, which is after it has already cleared DR7. */
+    setvbuf(stdout, NULL, _IONBF, 0);
     if (argc < 2) {
-        printf("Usage: cheat_hwbp.exe <target_PID> [--veh | --read]\n\n");
+        printf("Usage: cheat_hwbp.exe <target_PID> [--veh | --dr | --read]\n\n");
         printf("  (no flag)  Full test: FakeVEH injection + hardware breakpoints\n");
         printf("  --veh      FakeVEH injection only (triggers VEH TAMPER)\n");
+        printf("  --dr       Hardware breakpoints only, no injection (for the thread-scan lane)\n");
         printf("  --read     Just dump DR registers, no attacks\n");
         return 1;
     }
 
     DWORD pid = (DWORD)atoi(argv[1]);
     int mode_veh  = (argc >= 3 && strcmp(argv[2], "--veh") == 0);
+    int mode_dr   = (argc >= 3 && strcmp(argv[2], "--dr") == 0);
     int mode_read = (argc >= 3 && strcmp(argv[2], "--read") == 0);
 
-    const char* modeStr = mode_read ? "READ ONLY" : mode_veh ? "VEH INJECTION ONLY" : "FULL (FakeVEH + HW BREAKPOINTS)";
+    const char* modeStr = mode_read ? "READ ONLY" : mode_veh ? "VEH INJECTION ONLY"
+                        : mode_dr ? "HARDWARE BREAKPOINTS ONLY" : "FULL (FakeVEH + HW BREAKPOINTS)";
     printf("[HWBP] PID %lu (self %lu) — mode: %s\n\n", pid, GetCurrentProcessId(), modeStr);
 
     /* Collect threads for DR operations */
@@ -264,6 +271,7 @@ int main(int argc, char* argv[])
 
     if (mode_read) goto done;
 
+    if (!mode_dr) {
     /* Phase A: FakeVEH — inject shellcode that modifies VEH list */
     printf("[HWBP] === Phase A: FakeVEH injection (AddVectoredExceptionHandler in target) ===\n");
     {
@@ -282,6 +290,7 @@ int main(int argc, char* argv[])
         }
     }
     printf("\n");
+    }
 
     if (mode_veh) goto done;
 

@@ -17,6 +17,9 @@ pub struct ThreadInfo {
     pub rip_module: Option<String>,
     pub start_module: Option<String>,
     pub suspicious: bool,
+    /// true only when this row carries a real thread context (deep mode, and the
+    /// suspend+read did not time out). rip/dr* are meaningless zeros otherwise.
+    pub ctx_read: bool,
     pub dr0: u64,
     pub dr1: u64,
     pub dr2: u64,
@@ -230,13 +233,85 @@ fn module_for(modules: &[ModuleEntry], addr: u64) -> Option<String> {
         .map(|m| m.name().to_string())
 }
 
-pub fn check_all_threads(pid: u32) -> Result<Vec<ThreadInfo>, String> {
+/// One bounded suspend + GetThreadContext on a detached worker. A vendor-protected
+/// process can wedge SuspendThread; without a deadline the whole sweep (and the caller)
+/// hangs. TimedOut leaves that worker detached holding the suspension — the caller
+/// aborts deep mode after DEEP_MAX_TIMEOUTS such threads so the leak stays tiny.
+enum DeepOutcome {
+    Read { rip: u64, dr: [u64; 6] },
+    Failed,
+    TimedOut,
+}
+
+const DEEP_CTX_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(250);
+const DEEP_MAX_TIMEOUTS: u32 = 3;
+
+fn deep_read_context(tid: u32) -> DeepOutcome {
+    let (tx, rx) = std::sync::mpsc::channel::<Option<(u64, [u64; 6])>>();
+    if let Err(_) = std::thread::Builder::new()
+        .stack_size(64 * 1024)
+        .spawn(move || {
+            let out = (|| -> Option<(u64, [u64; 6])> {
+                let (th, can_ctx) = open_thread_best_effort(tid)?;
+                let res = if can_ctx {
+                    let guard = SuspendGuard::suspend(th);
+                    let mut found = None;
+                    if guard.suspended {
+                        let mut ctx: CONTEXT64 = unsafe { std::mem::zeroed() };
+                        ctx.ContextFlags = CONTEXT_FULL;
+                        if unsafe { GetThreadContext(th, &mut ctx) } != 0 {
+                            found = Some((
+                                ctx.Rip,
+                                [ctx.Dr0, ctx.Dr1, ctx.Dr2, ctx.Dr3, ctx.Dr6, ctx.Dr7],
+                            ));
+                        }
+                    }
+                    drop(guard);
+                    found
+                } else {
+                    None
+                };
+                let _ = unsafe { CloseHandle(th) };
+                res
+            })();
+            let _ = tx.send(out);
+        })
+    {
+        return DeepOutcome::Failed;
+    }
+    match rx.recv_timeout(DEEP_CTX_TIMEOUT) {
+        Ok(Some((rip, dr))) => DeepOutcome::Read { rip, dr },
+        Ok(None) => DeepOutcome::Failed,
+        Err(_) => DeepOutcome::TimedOut,
+    }
+}
+
+fn open_thread_query_only(tid: u32) -> Option<HANDLE> {
+    // No THREAD_SUSPEND_RESUME / THREAD_GET_CONTEXT: the default scan never suspends a
+    // game thread, and it does not hand an escalation-capable handle to a protected process.
+    let attempts: &[THREAD_ACCESS_RIGHTS] = &[
+        THREAD_QUERY_INFORMATION | THREAD_QUERY_LIMITED_INFORMATION,
+        THREAD_QUERY_LIMITED_INFORMATION,
+    ];
+    for &access in attempts {
+        match unsafe { OpenThread(access, false, tid) } {
+            Ok(h) if h != INVALID_HANDLE_VALUE => return Some(h),
+            _ => continue,
+        }
+    }
+    None
+}
+
+/// `deep` = also suspend each thread and read its context (RIP + debug registers).
+/// Light mode attributes the Win32 start address only, which catches the shellcode-thread
+/// class without ever stopping a thread in the target.
+pub fn check_all_threads_opts(pid: u32, deep: bool) -> Result<Vec<ThreadInfo>, String> {
     enable_debug_privilege();
 
     let proc = ProcessHandle::open(pid).ok_or_else(|| {
         format!("OpenProcess({pid}) failed — is the PID correct and process still alive?")
     })?;
-    let modules = proc.modules();
+    let modules = proc.modules()?;
     eprintln!(
         "[ThreadScan] PID {} modules={} (for range checks)",
         pid,
@@ -259,6 +334,9 @@ pub fn check_all_threads(pid: u32) -> Result<Vec<ThreadInfo>, String> {
 
     let mut matched = 0u32;
     let mut open_fail = 0u32;
+    let mut ctx_reads = 0u32;
+    let mut ctx_timeouts = 0u32;
+    let mut deep_off = false;
 
     if unsafe { Thread32First(snap, &mut te) }.is_err() {
         let _ = unsafe { CloseHandle(snap) };
@@ -270,62 +348,62 @@ pub fn check_all_threads(pid: u32) -> Result<Vec<ThreadInfo>, String> {
             matched += 1;
             let tid = te.th32ThreadID;
 
-            let Some((th, can_ctx)) = open_thread_best_effort(tid) else {
-                open_fail += 1;
-                eprintln!("[ThreadScan] OpenThread failed for TID {tid}");
-                // Still report the TID so the scan is not empty; mark suspicious if we
-                // cannot inspect (better than silent zero).
-                results.push(ThreadInfo {
-                    tid,
-                    rip: 0,
-                    start_address: 0,
-                    rip_module: None,
-                    start_module: None,
-                    suspicious: false,
-                    dr0: 0,
-                    dr1: 0,
-                    dr2: 0,
-                    dr3: 0,
-                    dr6: 0,
-                    dr7: 0,
-                });
-                if unsafe { Thread32Next(snap, &mut te) }.is_err() {
-                    break;
+            let start_addr = match open_thread_query_only(tid) {
+                Some(th) => {
+                    let a = query_start_address(th);
+                    let _ = unsafe { CloseHandle(th) };
+                    a
                 }
-                continue;
+                None => {
+                    open_fail += 1;
+                    eprintln!("[ThreadScan] OpenThread failed for TID {tid}");
+                    // Still report the TID so the scan is not empty; mark suspicious if we
+                    // cannot inspect (better than silent zero).
+                    results.push(ThreadInfo {
+                        tid,
+                        rip: 0,
+                        start_address: 0,
+                        rip_module: None,
+                        start_module: None,
+                        suspicious: false,
+                        ctx_read: false,
+                        dr0: 0,
+                        dr1: 0,
+                        dr2: 0,
+                        dr3: 0,
+                        dr6: 0,
+                        dr7: 0,
+                    });
+                    if unsafe { Thread32Next(snap, &mut te) }.is_err() {
+                        break;
+                    }
+                    continue;
+                }
             };
 
-            let start_addr = query_start_address(th);
-
             let mut rip: u64 = 0;
-            let mut dr0 = 0u64;
-            let mut dr1 = 0u64;
-            let mut dr2 = 0u64;
-            let mut dr3 = 0u64;
-            let mut dr6 = 0u64;
-            let mut dr7 = 0u64;
+            let mut dr = [0u64; 6];
             let mut have_ctx = false;
 
-            if can_ctx && tid != self_tid {
-                let guard = SuspendGuard::suspend(th);
-                if guard.suspended {
-                    let mut ctx: CONTEXT64 = unsafe { std::mem::zeroed() };
-                    ctx.ContextFlags = CONTEXT_FULL;
-                    let ok = unsafe { GetThreadContext(th, &mut ctx) };
-                    if ok != 0 {
-                        rip = ctx.Rip;
-                        dr0 = ctx.Dr0;
-                        dr1 = ctx.Dr1;
-                        dr2 = ctx.Dr2;
-                        dr3 = ctx.Dr3;
-                        dr6 = ctx.Dr6;
-                        dr7 = ctx.Dr7;
+            if deep && !deep_off && tid != self_tid {
+                match deep_read_context(tid) {
+                    DeepOutcome::Read { rip: r, dr: d } => {
+                        rip = r;
+                        dr = d;
                         have_ctx = true;
-                    } else {
-                        eprintln!("[ThreadScan] GetThreadContext failed TID {tid}");
+                        ctx_reads += 1;
                     }
-                } else {
-                    eprintln!("[ThreadScan] SuspendThread failed TID {tid}");
+                    DeepOutcome::Failed => {}
+                    DeepOutcome::TimedOut => {
+                        ctx_timeouts += 1;
+                        eprintln!("[ThreadScan] context read timed out TID {tid}");
+                        if ctx_timeouts >= DEEP_MAX_TIMEOUTS {
+                            deep_off = true;
+                            eprintln!(
+                                "[ThreadScan] PID {pid}: deep read aborted after {ctx_timeouts} timeouts"
+                            );
+                        }
+                    }
                 }
             }
 
@@ -348,15 +426,14 @@ pub fn check_all_threads(pid: u32) -> Result<Vec<ThreadInfo>, String> {
                 rip_module: rip_mod,
                 start_module: start_mod,
                 suspicious,
-                dr0,
-                dr1,
-                dr2,
-                dr3,
-                dr6,
-                dr7,
+                ctx_read: have_ctx,
+                dr0: dr[0],
+                dr1: dr[1],
+                dr2: dr[2],
+                dr3: dr[3],
+                dr6: dr[4],
+                dr7: dr[5],
             });
-
-            let _ = unsafe { CloseHandle(th) };
         }
 
         if unsafe { Thread32Next(snap, &mut te) }.is_err() {
@@ -366,7 +443,8 @@ pub fn check_all_threads(pid: u32) -> Result<Vec<ThreadInfo>, String> {
 
     let _ = unsafe { CloseHandle(snap) };
     eprintln!(
-        "[ThreadScan] PID {pid}: matched={matched} open_fail={open_fail} results={}",
+        "[ThreadScan] PID {pid}: mode={} matched={matched} open_fail={open_fail} ctx={ctx_reads} timeouts={ctx_timeouts} results={}",
+        if deep { "deep" } else { "light" },
         results.len()
     );
     Ok(results)

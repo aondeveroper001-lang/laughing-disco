@@ -76,19 +76,29 @@ impl ProcessHandle {
         String::from_utf8_lossy(&data[..end]).into_owned().into()
     }
 
-    pub fn modules(&self) -> Vec<ModuleEntry> {
+    /// Err instead of an empty list: a target whose module list is hidden (vendor
+    /// anti-cheat denies psapi enumeration) must not look like "0 modules, all clean".
+    pub fn modules(&self) -> Result<Vec<ModuleEntry>, String> {
+        use windows::Win32::Foundation::GetLastError;
         let mut needed = 0u32;
-        unsafe {
-            let _ = EnumProcessModulesEx(
+        let probe = unsafe {
+            EnumProcessModulesEx(
                 self.0,
                 std::ptr::null_mut(),
                 0,
                 &mut needed,
                 LIST_MODULES_ALL,
-            );
-        }
+            )
+        };
+        let probe_err = if probe.is_err() {
+            unsafe { GetLastError().0 }
+        } else {
+            0
+        };
         if needed == 0 {
-            return Vec::new();
+            return Err(format!(
+                "EnumProcessModulesEx sees no modules (err={probe_err})"
+            ));
         }
         let count = needed as usize / std::mem::size_of::<HMODULE>();
         let mut arr = vec![HMODULE::default(); count];
@@ -102,7 +112,10 @@ impl ProcessHandle {
             )
         };
         if ok.is_err() {
-            return Vec::new();
+            return Err(format!(
+                "EnumProcessModulesEx failed (err={})",
+                unsafe { GetLastError().0 }
+            ));
         }
         arr.truncate(needed as usize / std::mem::size_of::<HMODULE>());
 
@@ -133,7 +146,7 @@ impl ProcessHandle {
 
             result.push(ModuleEntry { base, size, path });
         }
-        result
+        Ok(result)
     }
 }
 

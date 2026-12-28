@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::mem::size_of;
 use std::ptr::copy_nonoverlapping;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -50,6 +50,12 @@ const KW_SUSPEND_THREAD: u64 = 0x100000;
 const KW_RESUME_THREAD: u64 = 0x200000;
 const KW_SUSPEND_PROCESS: u64 = 0x400000;
 const KW_RESUME_PROCESS: u64 = 0x800000;
+// Past 0x800000 the table keeps going and those bits do arrive: the record seen live on
+// 2026-12-28 (kw=0x8000010000000000 id=35 task=13) is bit 63 (present on every TI record) plus
+// PROCESS_SYSCALL_USAGE. Table verified against
+// `wevtutil gp Microsoft-Windows-Threat-Intelligence /ge:true /gm:true /f:xml`
+// (saved as local_setup/_ti_manifest.xml), not from a blog post.
+const KW_PROCESS_SYSCALL_USAGE: u64 = 0x1_0000_0000_0000;
 
 const TASK_ALLOCVM: u16 = 1;
 const TASK_PROTECTVM: u16 = 2;
@@ -60,6 +66,7 @@ const TASK_READVM: u16 = 6;
 const TASK_WRITEVM: u16 = 7;
 const TASK_SUSPENDRESUME_THREAD: u16 = 8;
 const TASK_SUSPENDRESUME_PROCESS: u16 = 9;
+const TASK_PROCESS_SYSCALL_USAGE: u16 = 13;
 
 const PAGE_EXECUTE: u32 = 0x10;
 const PAGE_EXECUTE_READ: u32 = 0x20;
@@ -162,6 +169,11 @@ fn is_local_kw(kw: u64, local: u64, local_k: u64) -> bool {
 }
 
 fn classify(kw: u64, task: u16) -> Option<(&'static str, &'static str)> {
+    if kw & KW_PROCESS_SYSCALL_USAGE != 0 {
+        // Per-process syscall-usage telemetry about the caller itself — not an operation on another
+        // process, so it must not be counted as a remote row.
+        return Some(("SYSCALL_USAGE", "local"));
+    }
     if kw & KW_SUSPEND_THREAD != 0 {
         return Some(("SUSPEND_THREAD", "remote"));
     }
@@ -268,6 +280,7 @@ fn classify(kw: u64, task: u16) -> Option<(&'static str, &'static str)> {
                 Some(("SUSPEND_PROCESS", "remote"))
             }
         }
+        TASK_PROCESS_SYSCALL_USAGE => Some(("SYSCALL_USAGE", "local")),
         _ => None,
     }
 }
@@ -426,10 +439,75 @@ struct TdhFields {
     tdh_ok: bool,
 }
 
+/// Every record the trace callback sees, classified or not. A "started" session whose
+/// ProcessTrace returns immediately leaves the whole detection lane blind with no UI signal,
+/// so the count plus the ProcessTrace return code are the only evidence of that state.
+static TI_CALLBACKS: AtomicU64 = AtomicU64::new(0);
+
+/// Count of remote-scope records logged, so a stop-time line can say "0 remote events ever saw the
+/// callback" instead of leaving that inferred from an absent log.
+static TI_REMOTE_LOG: AtomicU64 = AtomicU64::new(0);
+
+/// READVM rows the per-pair limiter swallowed (2 s for local reads, 200 ms for remote).
+static TI_RATE_DROP: AtomicU64 = AtomicU64::new(0);
+
+/// (keyword, id, task) -> (total, accepted-by-classify). The sampled record log only shows the
+/// first dozen events, and local-alloc traffic dominates the head of any TI stream, so without a
+/// full-run histogram there is no way to tell "remote operations never arrive" from "remote
+/// operations arrived after sample #12".
+static TI_HIST: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::BTreeMap<(u64, u16, u16), (u64, u64)>>,
+> = std::sync::OnceLock::new();
+
+fn ti_hist_bump(key: (u64, u16, u16), accepted: bool) -> bool {
+    let Ok(mut h) = TI_HIST.get_or_init(Default::default).lock() else {
+        return false;
+    };
+    let e = h.entry(key).or_insert((0, 0));
+    e.0 += 1;
+    if accepted {
+        e.1 += 1;
+    }
+    e.0 == 1
+}
+
+fn ti_hist_dump(tag: &str) {
+    let Ok(h) = TI_HIST.get_or_init(Default::default).lock() else {
+        return;
+    };
+    for ((kw, id, task), (total, accepted)) in h.iter() {
+        eprintln!(
+            "[EtwTi] {tag} kw=0x{:x} id={} task={} total={} classified={}",
+            kw & 0x7fff_ffff_ffff_ffff,
+            id,
+            task,
+            total,
+            accepted
+        );
+    }
+}
+
 fn emit(ti: TiEvent) {
     if ti.event_type.contains("READVM") {
-        let kind = if ti.event_type.contains("REMOTE") { 1 } else { 2 };
-        if !rate_allow(ti.caller_pid, ti.target_pid, kind, Duration::from_millis(2000)) {
+        // Local reads are our own scanner looping in-process — 2 s per pair is right there.
+        // A remote read against another process IS the signal, so it only gets a short cadence gate:
+        // the flat 2 s limit was swallowing the READVM_REMOTE rows from the cheat runs.
+        let remote = ti.event_type.contains("REMOTE");
+        let kind = if remote { 1 } else { 2 };
+        let interval = if remote {
+            Duration::from_millis(200)
+        } else {
+            Duration::from_millis(2000)
+        };
+        if !rate_allow(ti.caller_pid, ti.target_pid, kind, interval) {
+            // A dropped row is invisible from the UI, which reads as "the lane never fired".
+            let n = TI_RATE_DROP.fetch_add(1, Ordering::Relaxed) + 1;
+            if n <= 8 || n % 200 == 0 {
+                eprintln!(
+                    "[EtwTi] rate-dropped #{n} {} caller={} target={}",
+                    ti.event_type, ti.caller_pid, ti.target_pid
+                );
+            }
             return;
         }
     }
@@ -451,9 +529,20 @@ unsafe extern "system" fn trace_callback(record: *mut EVENT_RECORD) {
     let hdr_pid = ev.EventHeader.ProcessId;
     let hdr_tid = ev.EventHeader.ThreadId;
 
+    let seen = TI_CALLBACKS.fetch_add(1, Ordering::Relaxed) + 1;
+    if seen <= 12 || seen % 500 == 0 {
+        eprintln!("[EtwTi] record #{seen} kw=0x{kw:x} id={event_id} task={task}");
+    }
+
     let Some((event_type, scope)) = classify(kw, task) else {
+        if ti_hist_bump((kw, event_id, task), false) {
+            eprintln!("[EtwTi] new key kw=0x{kw:x} id={event_id} task={task} (unclassified)");
+        }
         return;
     };
+    if ti_hist_bump((kw, event_id, task), true) {
+        eprintln!("[EtwTi] new key kw=0x{kw:x} id={event_id} task={task} -> {event_type}/{scope}");
+    }
 
     // Schema-driven field extract (correct path).
     let mut f = tdh_extract(record);
@@ -485,6 +574,27 @@ unsafe extern "system" fn trace_callback(record: *mut EVENT_RECORD) {
 
     let exec = is_executable_protect(f.protection)
         || f.last_protection.map(is_executable_protect).unwrap_or(false);
+
+    // Every remote-classified record, not a sample: the whole question is whether the kernel-side
+    // TI keywords (write/read/suspend/setctx against another process) reach this callback at all,
+    // and with which caller/target. The first-12 sample never answers it — the head of the stream is
+    // local-alloc traffic. Capped so a busy box cannot fill the capture file.
+    if scope == "remote" {
+        let n = TI_REMOTE_LOG.fetch_add(1, Ordering::Relaxed) + 1;
+        if n <= 64 || n % 100 == 0 {
+            eprintln!(
+                "[EtwTi] REMOTE #{n} {event_type} caller={} target={} base=0x{:x} prot=0x{:x} \
+                 last=0x{:x} kw=0x{:x} id={event_id} task={task} tdh={}",
+                f.caller_pid,
+                f.target_pid,
+                f.base_address,
+                f.protection,
+                f.last_protection.unwrap_or(0),
+                kw,
+                f.tdh_ok
+            );
+        }
+    }
 
     let ti = TiEvent {
         event_type: event_type.to_string(),
@@ -641,8 +751,22 @@ pub fn start_etw_session() -> Result<TiReceiver, String> {
     let dead = Arc::new(AtomicBool::new(false));
     let dead_tr = dead.clone();
     let (done_tx, done_rx) = mpsc::channel();
+    TI_CALLBACKS.store(0, Ordering::Relaxed);
+    TI_REMOTE_LOG.store(0, Ordering::Relaxed);
+    if let Ok(mut h) = TI_HIST.get_or_init(Default::default).lock() {
+        h.clear();
+    }
     std::thread::spawn(move || {
+        let t_start = Instant::now();
         let pt = unsafe { ProcessTrace(&[trace_handle], None, None) };
+        eprintln!(
+            "[EtwTi] ProcessTrace returned {:?} after {:?} (records={} remote={})",
+            pt,
+            t_start.elapsed(),
+            TI_CALLBACKS.load(Ordering::Relaxed),
+            TI_REMOTE_LOG.load(Ordering::Relaxed)
+        );
+        ti_hist_dump("key");
         // Stopped by name from a fresh properties buffer, the same shape the preemptive
         // orphan stop above uses. The previous handle+name form reported success and
         // left PeregrineETWThreatIntel live after the process exited (measured 21:55:47).
@@ -750,6 +874,20 @@ mod tests {
         assert_eq!(
             classify(KW_ALLOCVM_REMOTE, TASK_ALLOCVM).map(|x| x.0),
             Some("ALLOCVM_REMOTE")
+        );
+    }
+
+    /// The exact EventDescriptor.Keyword of the record that arrived unclassified on 2026-12-28
+    /// (event 35, task 13): bit 63 marker + PROCESS_SYSCALL_USAGE.
+    #[test]
+    fn classify_syscall_usage_record() {
+        assert_eq!(
+            classify(0x8000_0100_0000_0000, 13).map(|x| (x.0, x.1)),
+            Some(("SYSCALL_USAGE", "local"))
+        );
+        assert_eq!(
+            classify(0, TASK_PROCESS_SYSCALL_USAGE).map(|x| x.0),
+            Some("SYSCALL_USAGE")
         );
     }
 

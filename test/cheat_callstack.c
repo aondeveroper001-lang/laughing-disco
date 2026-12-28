@@ -56,6 +56,13 @@ int main(int argc, char* argv[])
     printf("[CALLSTACK] Waiting for DLL injection... Press Enter when ready.\n");
     getchar();
 
+    /* Kernel user-mode APC (LoadLibraryExW) is delivered only during an
+       alertable wait; a plain getchar/Sleep never reaches it. */
+    for (int i = 0; i < 30; i++) SleepEx(100, TRUE);
+    printf("[CALLSTACK] Sensor module @ 0x%p\n",
+        (void*)GetModuleHandleA("PeregrineSensor.dll"));
+    Sleep(2500);
+
     HMODULE hK32 = GetModuleHandleA("kernel32.dll");
     FARPROC pOpenProcess = GetProcAddress(hK32, "OpenProcess");
     printf("[CALLSTACK] OpenProcess @ 0x%llX\n",

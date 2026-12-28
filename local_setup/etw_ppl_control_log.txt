@@ -1,0 +1,116 @@
+﻿
+dummy game.exe pid=
+start 07:07:15 gui=21544 errlog=test2_stderr.txt
+SET-EDIT pid readback=''
+CLICK-FAIL missing 'ETW-TI' AVAILABLE [Reconnect | Update | Add | Remove | Clear | PPL | PPL off | Game | Sensor | Clear Inj | Modules | IAT | EAT | Threads | Threads+ | VAD | YARA | Blacklist | Drivers | ObCB | SysChk | ETW stop | HWID | Overlay]
+CLICK PPL
+[pc-ppl] 1 new log line(s)
+   LOG| 07:07:15 PID input is empty
+dummy  stamped PPL=False
+TOOL cheat_etwti.exe pid= args='' tag=pc-dummy
+[pc-start] 14 new log line(s)
+   LOG| 06:56:01 [Driver] kernel component online
+   LOG| 06:56:01 connected (GUI PID 21544 trusted) | game-x64: NOT FOUND | game-x86: NOT FOUND | sensor-x64: NOT FOUND | sensor-x86: NOT FOUND
+   LOG| 06:56:01 [Driver] kernel state adopted: 0 protected PID(s), 1 Game / 0 Sensor target(s)
+   LOG| 07:00:08 [ETW-TI] Setting PPL and starting trace...
+   LOG| 07:00:08 [ETW-TI] ETW-TI started (PID 21544 set to PPL)
+   LOG| 07:00:33 added PID 6564
+   LOG| 07:00:35 [Handle Access] cheat_etwti.ex (PID 26740) -> PID=6564 op=create [VM_OPERATION|VM_READ|VM_WRITE] [enforced: granted no dangerous bits]
+   LOG| 07:00:37 [Handle Access] cheat_etwti.ex (PID 26740) -> thread 26324 of PID=6564 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+   LOG| 07:01:01 [ETW-TI] ETW-TI stopped, protection NOT cleared
+   LOG| 07:01:06 [Handle Access] powershell.exe (PID 3264) -> PID=6564 op=create [TERMINATE] [enforced: granted no dangerous bits]
+   LOG| 07:01:06 removed PID 6564
+   LOG| 07:06:11 [ETW-TI] Setting PPL and starting trace...
+   LOG| 07:06:11 [ETW-TI] ETW-TI started (PID 21544 set to PPL)
+   LOG| 07:07:15 PID input is empty
+TOOL cheat_etwti.exe pid=16192 args='21544' tag=pc-self
+  T| [ETW-TI] This process PID = 16192 / [ETW-TI] Target PID = 21544 / [ETW-TI] OpenProcess failed: 5
+--- LEG1 self-PPL caller=16192 target=21544: rows naming this pair=0 (all remote/keys seen=16)
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000001000 id=4 task=4 -> QUEUEAPC_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000002000 id=24 task=4 -> QUEUEAPC_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000000002 id=26 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000010000000000 id=35 task=13 (unclassified)
+  KEY| [EtwTi] new key kw=0x8000000000000004 id=1 task=1 -> ALLOCVM_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000001000 id=4 task=4 -> QUEUEAPC_REMOTE/remote
+  REM| [EtwTi] REMOTE #1 QUEUEAPC_REMOTE caller=24580 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+  REM| [EtwTi] REMOTE #1 QUEUEAPC_REMOTE caller=4 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000002000 id=24 task=4 tdh=true
+  REM| [EtwTi] REMOTE #2 ALLOCVM_REMOTE caller=3920 target=26092 base=0x2ca37ba0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #3 ALLOCVM_REMOTE caller=3920 target=26092 base=0x2ca37630000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #4 ALLOCVM_REMOTE caller=3920 target=25160 base=0x1ef668b0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #5 ALLOCVM_REMOTE caller=3920 target=25160 base=0x1ef66970000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #6 QUEUEAPC_REMOTE caller=1748 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+  REM| [EtwTi] REMOTE #7 ALLOCVM_REMOTE caller=8356 target=8824 base=0x22e44ec0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+[pc-leg1-ui] 0 new log line(s)
+TOOL game.exe pid=16144 args='' tag=pc-game
+dummy game.exe pid=16144
+SET-EDIT pid readback='16144'
+CLICK PPL
+[pc-ppl] 1 new log line(s)
+   LOG| 07:07:43 [PPL] set PID 16144
+dummy 16144 stamped PPL=True
+TOOL cheat_etwti.exe pid=25136 args='16144' tag=pc-dummy
+  T| [ETW-TI] This process PID = 25136 / [ETW-TI] Target PID = 16144 / [ETW-TI] OpenProcess failed: 5
+--- LEG2 dummy-PPL caller=0 target=0: rows naming this pair=0 (all remote/keys seen=16)
+  REM| [EtwTi] REMOTE #1 QUEUEAPC_REMOTE caller=24580 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+  REM| [EtwTi] REMOTE #1 QUEUEAPC_REMOTE caller=4 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000002000 id=24 task=4 tdh=true
+  REM| [EtwTi] REMOTE #2 ALLOCVM_REMOTE caller=3920 target=26092 base=0x2ca37ba0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #3 ALLOCVM_REMOTE caller=3920 target=26092 base=0x2ca37630000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #4 ALLOCVM_REMOTE caller=3920 target=25160 base=0x1ef668b0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #5 ALLOCVM_REMOTE caller=3920 target=25160 base=0x1ef66970000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #6 QUEUEAPC_REMOTE caller=1748 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+  REM| [EtwTi] REMOTE #7 ALLOCVM_REMOTE caller=8356 target=8824 base=0x22e44ec0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+CLICK ETW stop
+[pc-stop] 2 new log line(s)
+   LOG| 07:07:43 [PPL] set PID 16144
+   LOG| 07:07:45 [ETW-TI] ETW-TI stopped, protection NOT cleared
+  ERR| [EtwTi] ProcessTrace returned WIN32_ERROR(0) after 52.5135202s (records=2361 remote=1)
+  ERR| [EtwTi] ProcessTrace returned WIN32_ERROR(0) after 94.5518399s (records=3676 remote=7)
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=2360 classified=2360
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=3666 classified=3666
+  HIST| [EtwTi] key kw=0x2 id=26 task=1 total=2 classified=2
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=5 classified=5
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x2000 id=24 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x10000000000 id=35 task=13 total=1 classified=0
+RESULT leg1 self-PPL rows=0 leg2 dummy-PPL rows=0
+tool stuck 
+tool stuck 
+dummy unkillable (PPL, expected): 
+ppl control done
+  T| [ETW-TI] This process PID = 25136 / [ETW-TI] Target PID = 16144 / [ETW-TI] OpenProcess failed: 5
+--- LEG2 dummy-PPL caller=25136 target=16144: rows naming this pair=0 (all remote/keys seen=16)
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000001000 id=4 task=4 -> QUEUEAPC_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000002000 id=24 task=4 -> QUEUEAPC_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000000002 id=26 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000010000000000 id=35 task=13 (unclassified)
+  KEY| [EtwTi] new key kw=0x8000000000000004 id=1 task=1 -> ALLOCVM_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000001000 id=4 task=4 -> QUEUEAPC_REMOTE/remote
+  REM| [EtwTi] REMOTE #1 QUEUEAPC_REMOTE caller=24580 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+  REM| [EtwTi] REMOTE #1 QUEUEAPC_REMOTE caller=4 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000002000 id=24 task=4 tdh=true
+  REM| [EtwTi] REMOTE #2 ALLOCVM_REMOTE caller=3920 target=26092 base=0x2ca37ba0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #3 ALLOCVM_REMOTE caller=3920 target=26092 base=0x2ca37630000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #4 ALLOCVM_REMOTE caller=3920 target=25160 base=0x1ef668b0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #5 ALLOCVM_REMOTE caller=3920 target=25160 base=0x1ef66970000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #6 QUEUEAPC_REMOTE caller=1748 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+  REM| [EtwTi] REMOTE #7 ALLOCVM_REMOTE caller=8356 target=8824 base=0x22e44ec0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+CLICK-FAIL missing 'ETW stop' AVAILABLE [Reconnect | Update | Add | Remove | Clear | PPL | PPL off | Game | Sensor | Clear Inj | Modules | IAT | EAT | Threads | Threads+ | VAD | YARA | Blacklist | Drivers | ObCB | SysChk | ETW-TI | HWID | Overlay]
+[pc-stop] 1 new log line(s)
+   LOG| 07:07:45 [ETW-TI] ETW-TI stopped, protection NOT cleared
+  ERR| [EtwTi] ProcessTrace returned WIN32_ERROR(0) after 52.5135202s (records=2361 remote=1)
+  ERR| [EtwTi] ProcessTrace returned WIN32_ERROR(0) after 94.5518399s (records=3676 remote=7)
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=2360 classified=2360
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=3666 classified=3666
+  HIST| [EtwTi] key kw=0x2 id=26 task=1 total=2 classified=2
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=5 classified=5
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x2000 id=24 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x10000000000 id=35 task=13 total=1 classified=0
+RESULT leg1 self-PPL rows=0 leg2 dummy-PPL rows=0
+dummy killed 16144
+ppl control done

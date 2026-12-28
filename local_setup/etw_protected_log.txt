@@ -1,0 +1,134 @@
+﻿
+start 02:39:54
+gui pid=4648 hwnd=0x2B0528
+OS: Microsoft Windows 11 Home build=26200.10.0.26200
+UBR=9457 DisplayVersion=25H2
+== protected-target ETW run 02:39:55 ==
+CLICK Clear Inj
+[clear0] 1 new log line(s)
+   LOG| 02:39:55 [APC] injection targets cleared and disabled
+SET-EDIT len=62 readback='C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\test\game.exe'
+CLICK Game
+[arm] 1 new log line(s)
+   LOG| 02:39:58 [APC] Game target added, injection enabled: \Device\HarddiskVolume3\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\test\game.exe
+   LOG| 02:39:58 [APC] Game target added, injection enabled: \Device\HarddiskVolume3\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\test\game.exe
+TOOL game.exe pid=20256 args='' tag=prot
+injected target pid=20256
+[inject] 8 new log line(s)
+   LOG| 02:39:59 [ok] APC inject (game) PID=20256 TID=19604
+   LOG| 02:39:59 [Image Load] PID=20256 \Device\HarddiskVolume3\Windows\System32\KernelBase.dll
+   LOG| 02:39:59 [Handle Access] conhost.exe (PID 16304) -> PID=20256 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits]
+   LOG| 02:39:59 [Image Load] PID=20256 \Device\HarddiskVolume3\Peregrine\PeregrineGame_x64.dll
+   LOG| 02:39:59 [Thread] create PID=20256 TID=15188 start=0x00007FFA2F6C1960
+   LOG| 02:40:01 [VEH Guard] active in PID 20256 — registration hook + handler list scan (list at 0x7FFA5870A580)
+   LOG| 02:40:02 [ok] game DLL loaded in PID 20256 (game.exe)
+   LOG| 02:40:02 [Thread] create PID=20256 TID=2872 start=0x00007FFA2F6C3140
+   LOG| 02:39:59 [ok] APC inject (game) PID=20256 TID=19604
+   LOG| 02:39:59 [Image Load] PID=20256 \Device\HarddiskVolume3\Windows\System32\KernelBase.dll
+   LOG| 02:39:59 [Handle Access] conhost.exe (PID 16304) -> PID=20256 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits]
+   LOG| 02:39:59 [Image Load] PID=20256 \Device\HarddiskVolume3\Peregrine\PeregrineGame_x64.dll
+   LOG| 02:39:59 [Thread] create PID=20256 TID=15188 start=0x00007FFA2F6C1960
+   LOG| 02:40:01 [VEH Guard] active in PID 20256 — registration hook + handler list scan (list at 0x7FFA5870A580)
+   LOG| 02:40:02 [ok] game DLL loaded in PID 20256 (game.exe)
+   LOG| 02:40:02 [Thread] create PID=20256 TID=2872 start=0x00007FFA2F6C3140
+[veh] 0 new log line(s)
+STATIC protected: Protected: 20256
+SESS(before-start): none (No MSFT_EtwTraceSession objects found with property 'Name' equal to 'PeregrineETWThreatIntel'.  Verify the value of the property and retry.)
+CLICK ETW-TI
+[etw-on] 2 new log line(s)
+   LOG| 02:40:16 [ETW-TI] Setting PPL and starting trace...
+   LOG| 02:40:16 [ETW-TI] ETW-TI started (PID 4648 set to PPL)
+   LOG| 02:40:16 [ETW-TI] Setting PPL and starting trace...
+   LOG| 02:40:16 [ETW-TI] ETW-TI started (PID 4648 set to PPL)
+SESS(after-start): name=PeregrineETWThreatIntel state= buffers= eventsLost= realtimeLost= logmode=0x400100
+[ev1] 2 new log line(s)
+   LOG| 02:40:19 [Handle Access] cheat_etwti.ex (PID 19828) -> PID=20256 op=create [VM_OPERATION|VM_READ|VM_WRITE]
+   LOG| 02:40:22 [Handle Access] cheat_etwti.ex (PID 19828) -> thread 19604 of PID=20256 op=create [SUSPEND_RESUME]
+--- log lines after SYSTEM cheat_etwti (2) ---
+   LINE| 02:40:19 [Handle Access] cheat_etwti.ex (PID 19828) -> PID=20256 op=create [VM_OPERATION|VM_READ|VM_WRITE]
+   LINE| 02:40:22 [Handle Access] cheat_etwti.ex (PID 19828) -> thread 19604 of PID=20256 op=create [SUSPEND_RESUME]
+SESS(after-system): name=PeregrineETWThreatIntel state= buffers= eventsLost= realtimeLost= logmode=0x400100
+--- sys tool out ---
+   SYS| [ETW-TI] This process PID = 19828
+   SYS| [ETW-TI] Target PID = 20256
+   SYS| 
+   SYS| [ETW-TI] Handle acquired
+   SYS| 
+   SYS| [ETW-TI] 1/8  VirtualAllocEx (ALLOCVM_REMOTE)...
+   SYS|   OK: 0x00000183E8C10000
+   SYS| [ETW-TI] 2/8  WriteProcessMemory (WRITEVM_REMOTE)...
+   SYS|   OK: 19 bytes
+   SYS| [ETW-TI] 3/8  ReadProcessMemory (READVM_REMOTE)...
+   SYS|   OK: 19 bytes, data='PEREGRINE_ETW_TEST'
+   SYS| [ETW-TI] 4/8  VirtualProtectEx (PROTECTVM_REMOTE)...
+   SYS|   OK: changed to RWX
+   SYS| [ETW-TI] 5/8  SuspendThread (SUSPEND_THREAD)...
+   SYS|   OK: suspended TID 19604 (count=0)
+   SYS| [ETW-TI] 6/8  ResumeThread (RESUME_THREAD)...
+   SYS|   OK: resumed TID 19604 (count=1)
+   SYS| [ETW-TI] 7/8  VirtualAlloc RWX (ALLOCVM_LOCAL)...
+   SYS|   OK: 0x000001EE54160000
+   SYS| [ETW-TI] 8/8  VirtualProtect to RWX (PROTECTVM_LOCAL)...
+   SYS|   OK: changed to RWX
+   SYS| 
+   SYS| [ETW-TI] All 8 operations complete.
+   SYS| [ETW-TI] Check Peregrine for: ALLOCVM_REMOTE, WRITEVM_REMOTE, READVM_REMOTE,
+   SYS|          PROTECTVM_REMOTE, SUSPEND_THREAD, RESUME_THREAD,
+   SYS|          ALLOCVM_LOCAL, PROTECTVM_LOCAL
+--- elevated cheat_etwti out (exit=0) ---
+   EL| [ETW-TI] This process PID = 11796
+   EL| [ETW-TI] Target PID = 20256
+   EL| [ETW-TI] Handle acquired
+   EL| [ETW-TI] 1/8  VirtualAllocEx (ALLOCVM_REMOTE)...
+   EL|   FAILED: 5
+   EL| [ETW-TI] 2/8  WriteProcessMemory (WRITEVM_REMOTE)...
+   EL|   SKIP (no allocation)
+   EL| [ETW-TI] 3/8  ReadProcessMemory (READVM_REMOTE)...
+   EL|   SKIP (no allocation)
+   EL| [ETW-TI] 4/8  VirtualProtectEx (PROTECTVM_REMOTE)...
+   EL|   SKIP (no allocation)
+   EL| [ETW-TI] 5/8  SuspendThread (SUSPEND_THREAD)...
+   EL|   OK: suspended TID 19604 (count=4294967295)
+   EL| [ETW-TI] 6/8  ResumeThread (RESUME_THREAD)...
+   EL|   OK: resumed TID 19604 (count=0)
+   EL| [ETW-TI] 7/8  VirtualAlloc RWX (ALLOCVM_LOCAL)...
+   EL|   OK: 0x0000025856AF0000
+   EL| [ETW-TI] 8/8  VirtualProtect to RWX (PROTECTVM_LOCAL)...
+   EL|   OK: changed to RWX
+   EL| [ETW-TI] All 8 operations complete.
+   EL| [ETW-TI] Check Peregrine for: ALLOCVM_REMOTE, WRITEVM_REMOTE, READVM_REMOTE,
+   EL|          PROTECTVM_REMOTE, SUSPEND_THREAD, RESUME_THREAD,
+   EL|          ALLOCVM_LOCAL, PROTECTVM_LOCAL
+   EL| Press Enter to exit.
+[ev2] 2 new log line(s)
+   LOG| 02:40:40 [Handle Access] cheat_etwti.ex (PID 11796) -> PID=20256 op=create [VM_OPERATION|VM_READ|VM_WRITE] [enforced: granted no dangerous bits]
+   LOG| 02:40:42 [Handle Access] cheat_etwti.ex (PID 11796) -> thread 19604 of PID=20256 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+--- log lines after elevated cheat_etwti (2) ---
+   LINE| 02:40:40 [Handle Access] cheat_etwti.ex (PID 11796) -> PID=20256 op=create [VM_OPERATION|VM_READ|VM_WRITE] [enforced: granted no dangerous bits]
+   LINE| 02:40:42 [Handle Access] cheat_etwti.ex (PID 11796) -> thread 19604 of PID=20256 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+SESS(after-elevated): name=PeregrineETWThreatIntel state= buffers= eventsLost= realtimeLost= logmode=0x400100
+CLICK ETW stop
+[etw-off] 1 new log line(s)
+   LOG| 02:40:56 [ETW-TI] ETW-TI stopped
+   LOG| 02:40:56 [ETW-TI] ETW-TI stopped
+CLICK Clear Inj
+[clear1] 1 new log line(s)
+   LOG| 02:40:58 [APC] injection targets cleared and disabled
+   LOG| 02:40:58 [APC] injection targets cleared and disabled
+SET-EDIT len=97 readback='D:\SteamLibrary\steamapps\common\Zenless Zone Zero\games\ZenlessZoneZero Game\ZenlessZoneZero.exe'
+CLICK Game
+[rearm] 1 new log line(s)
+   LOG| 02:41:01 [APC] Game target added, injection enabled: \Device\HarddiskVolume4\SteamLibrary\steamapps\common\Zenless Zone Zero\games\ZenlessZoneZero Game\ZenlessZoneZero.exe
+   LOG| 02:41:01 [APC] Game target added, injection enabled: \Device\HarddiskVolume4\SteamLibrary\steamapps\common\Zenless Zone Zero\games\ZenlessZoneZero Game\ZenlessZoneZero.exe
+CLICK Clear
+[clear-pids] 1 new log line(s)
+   LOG| 02:41:03 cleared all PIDs
+   LOG| 02:41:03 cleared all PIDs
+KILLED  20256
+STATIC| STATUS:
+STATIC| Connected
+STATIC| Protected: None
+STATIC| Game inject: \Device\HarddiskVolume4\SteamLibrary\steamapps\common\Zenless Zone Zero\games\ZenlessZoneZero Game\ZenlessZoneZero.exe  |  Sensor inject: None
+STATIC| |
+STATIC| |
+protected-target run done

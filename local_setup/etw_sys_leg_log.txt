@@ -1,0 +1,45 @@
+﻿
+start 07:12:42 gui=21544
+CLICK ETW-TI
+[sys-start] 18 new log line(s)
+   LOG| 06:56:01 [Driver] kernel component online
+   LOG| 06:56:01 connected (GUI PID 21544 trusted) | game-x64: NOT FOUND | game-x86: NOT FOUND | sensor-x64: NOT FOUND | sensor-x86: NOT FOUND
+   LOG| 06:56:01 [Driver] kernel state adopted: 0 protected PID(s), 1 Game / 0 Sensor target(s)
+   LOG| 07:00:08 [ETW-TI] Setting PPL and starting trace...
+   LOG| 07:00:08 [ETW-TI] ETW-TI started (PID 21544 set to PPL)
+   LOG| 07:00:33 added PID 6564
+   LOG| 07:00:35 [Handle Access] cheat_etwti.ex (PID 26740) -> PID=6564 op=create [VM_OPERATION|VM_READ|VM_WRITE] [enforced: granted no dangerous bits]
+   LOG| 07:00:37 [Handle Access] cheat_etwti.ex (PID 26740) -> thread 26324 of PID=6564 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+   LOG| 07:01:01 [ETW-TI] ETW-TI stopped, protection NOT cleared
+   LOG| 07:01:06 [Handle Access] powershell.exe (PID 3264) -> PID=6564 op=create [TERMINATE] [enforced: granted no dangerous bits]
+   LOG| 07:01:06 removed PID 6564
+   LOG| 07:06:11 [ETW-TI] Setting PPL and starting trace...
+   LOG| 07:06:11 [ETW-TI] ETW-TI started (PID 21544 set to PPL)
+   LOG| 07:07:15 PID input is empty
+   LOG| 07:07:43 [PPL] set PID 16144
+   LOG| 07:07:45 [ETW-TI] ETW-TI stopped, protection NOT cleared
+   LOG| 07:12:42 [ETW-TI] Setting PPL and starting trace...
+   LOG| 07:12:42 [ETW-TI] ETW-TI started (PID 21544 set to PPL)
+stderr baseline lines=73
+plain target pid=6564
+task PeregrineTiSys started as SYSTEM
+  T| True
+SYSTEM cheat pid=0 target=6564
+new stderr rows=5
+rows naming the SYSTEM pair=0
+CLICK ETW stop
+[sys-stop] 1 new log line(s)
+   LOG| 07:13:05 [ETW-TI] ETW-TI stopped, protection NOT cleared
+  ERR| [EtwTi] ProcessTrace returned WIN32_ERROR(0) after 22.8797101s (records=1052 remote=0)
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=2360 classified=2360
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=3666 classified=3666
+  HIST| [EtwTi] key kw=0x2 id=26 task=1 total=2 classified=2
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=5 classified=5
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x2000 id=24 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x10000000000 id=35 task=13 total=1 classified=0
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=1052 classified=1052
+task removed=True
+VERDICT SYSTEM-caller remote rows=0
+sys leg done

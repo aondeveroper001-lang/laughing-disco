@@ -1,0 +1,86 @@
+﻿
+errlog-for-pick=C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\local_setup\test2_stderr.txt
+owner rows=1 [[DBG] Running elevated, PID=21544] envPEREGRINE_GUI_PID=[]
+start 07:00:08
+pick GuiPid=[21544] proc.Id=21544 name=peregrine-tauri
+gui pid=21544 hwnd=0x3E07B4
+errlog=C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\local_setup\test2_stderr.txt
+gui pid=21544  stderr lines=3
+PASS the stderr capture belongs to the driven GUI (file says '[DBG] Running elevated, PID=21544', window is pid 21544)
+=== step G: start the trace ===
+CLICK ETW-TI
+[e2-start] 2 new log line(s)
+   LOG| 07:00:08 [ETW-TI] Setting PPL and starting trace...
+   LOG| 07:00:08 [ETW-TI] ETW-TI started (PID 21544 set to PPL)
+   LOG| 07:00:08 [ETW-TI] Setting PPL and starting trace...
+   LOG| 07:00:08 [ETW-TI] ETW-TI started (PID 21544 set to PPL)
+  ERR| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  ERR| [EtwTi] record #1 kw=0x8000000000000001 id=6 task=1
+=== step H: bare target, no protection (frontend filter should swallow the rows) ===
+KILLED pid=16432
+TOOL game.exe pid=6564 args='' tag=e2-game
+dummy game.exe pid=6564
+TOOL cheat_etwti.exe pid=14952 args='6564' tag=e2-titool
+  T| [ETW-TI] 1/8  VirtualAllocEx (ALLOCVM_REMOTE)...
+  T| [ETW-TI] 2/8  WriteProcessMemory (WRITEVM_REMOTE)...
+  T| [ETW-TI] 3/8  ReadProcessMemory (READVM_REMOTE)...
+  T| [ETW-TI] 4/8  VirtualProtectEx (PROTECTVM_REMOTE)...
+  T| [ETW-TI] 5/8  SuspendThread (SUSPEND_THREAD)...
+  T| [ETW-TI] 6/8  ResumeThread (RESUME_THREAD)...
+  T| [ETW-TI] 7/8  VirtualAlloc RWX (ALLOCVM_LOCAL)...
+  T| [ETW-TI] 8/8  VirtualProtect to RWX (PROTECTVM_LOCAL)...
+[e2-ui-bare] 0 new log line(s)
+UI [ETW-TI] rows with an UNPROTECTED target=0
+--- distinct record keys seen so far ---
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000001000 id=4 task=4 -> QUEUEAPC_REMOTE/remote
+--- remote-scope records (bare leg, cheat pid=14952 target pid=6564) ---
+  REM| other     [EtwTi] REMOTE #1 QUEUEAPC_REMOTE caller=24580 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+=== step I: protect the target, repeat the same cheat ===
+SET-EDIT len=4 readback='6564'
+CLICK Add
+[e2-add] 1 new log line(s)
+   LOG| 07:00:33 added PID 6564
+   LOG| 07:00:33 added PID 6564
+  STA| STATUS:
+  STA| Connected
+  STA| Protected: 6564
+  STA| Game inject: \DEVICE\HARDDISKVOLUME4\STEAMLIBRARY\STEAMAPPS\COMMON\ZENLESS ZONE ZERO\GAMES\ZENLESSZONEZERO GAME\ZENLESSZONEZERO.EXE  |  Sensor inject: None
+  STA| |
+  STA| |
+PASS target is in the protected set (pid 6564)
+TOOL cheat_etwti.exe pid=26740 args='6564' tag=e2-titool2
+  T| [ETW-TI] 1/8  VirtualAllocEx (ALLOCVM_REMOTE)...
+  T| [ETW-TI] 2/8  WriteProcessMemory (WRITEVM_REMOTE)...
+  T| [ETW-TI] 3/8  ReadProcessMemory (READVM_REMOTE)...
+  T| [ETW-TI] 4/8  VirtualProtectEx (PROTECTVM_REMOTE)...
+  T| [ETW-TI] 5/8  SuspendThread (SUSPEND_THREAD)...
+  T| [ETW-TI] 6/8  ResumeThread (RESUME_THREAD)...
+  T| [ETW-TI] 7/8  VirtualAlloc RWX (ALLOCVM_LOCAL)...
+  T| [ETW-TI] 8/8  VirtualProtect to RWX (PROTECTVM_LOCAL)...
+[e2-ui-prot] 0 new log line(s)
+UI [ETW-TI] rows with a PROTECTED target=0
+remote-flavoured UI rows=0
+--- remote-scope records (protected leg, cheat pid=26740 target pid=6564) ---
+  REM| other     [EtwTi] REMOTE #1 QUEUEAPC_REMOTE caller=24580 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+=== step J: stop, then read the full per-key histogram ===
+CLICK ETW stop
+[e2-stop] 1 new log line(s)
+   LOG| 07:01:01 [ETW-TI] ETW-TI stopped, protection NOT cleared
+   LOG| 07:01:01 [ETW-TI] ETW-TI stopped, protection NOT cleared
+  ERR| [EtwTi] ProcessTrace returned WIN32_ERROR(0) after 52.5135202s (records=2361 remote=1)
+histogram rows=2
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=2360 classified=2360
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+remote/suspend keyword rows=1
+  REM| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+records delivered to the callback this session=2361 remote-scope=1
+PASS the callback received TI records (total 2361)
+FAIL our remote operations reached the TI callback (rows 0, remote total 1)
+FAIL UI surfaced ETW-TI rows for the protected target (rows 0)
+KILLED pid=14952
+KILLED pid=26740
+CLICK Remove
+live client: pid=1852 responding=True
+ETW HIST CHECK: 3 passed, 2 failed; keys=2 records=2361
+etw hist done

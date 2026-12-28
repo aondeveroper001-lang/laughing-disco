@@ -40,6 +40,7 @@ typedef enum _COMS_COMMAND {
     ComsCmdSetSensorDllX86     = 16,
     ComsCmdAddSensorTarget     = 17, /* same payload as ComsCmdAddGameTarget */
     ComsCmdTrustCaller         = 18, /* no payload: adds the *calling* process to the TRUSTED set */
+    ComsCmdClearPpl            = 19, /* HANDLE pid -> removes the protection stamped by SetPpl */
 } COMS_COMMAND;
 
 // Maximum bytes per queued message and queue depth for kernel->user notifications.

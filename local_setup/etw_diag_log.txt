@@ -1,0 +1,56 @@
+﻿
+start 02:26:17
+gui pid=4648 hwnd=0x2B0528
+OS: Microsoft Windows 11 Home build=26200.10.0.26200
+UBR=9457 DisplayVersion=25H2
+TOOL game.exe pid=22244 args='' tag=diag
+target pid=22244
+SET-EDIT len=5 readback='22244'
+CLICK Add
+[add] 1 new log line(s)
+   LOG| 02:26:19 added PID 22244
+SESS(before-start): none (No MSFT_EtwTraceSession objects found with property 'Name' equal to 'PeregrineETWThreatIntel'.  Verify the value of the property and retry.)
+CLICK ETW-TI
+[etw-on] 2 new log line(s)
+   LOG| 02:26:22 [ETW-TI] Setting PPL and starting trace...
+   LOG| 02:26:22 [ETW-TI] ETW-TI started (PID 4648 set to PPL)
+PASS ETW started (1 hit)
+SESS(after-start): name=PeregrineETWThreatIntel state= buffers= eventsLost= realtimeLost= logmode=0x400100
+SESS(mid-run): name=PeregrineETWThreatIntel state= buffers= eventsLost= realtimeLost= logmode=0x400100
+[etw-events] 2 new log line(s)
+   LOG| 02:26:25 [Handle Access] cheat_etwti.ex (PID 1704) -> PID=22244 op=create [VM_OPERATION|VM_READ|VM_WRITE]
+   LOG| 02:26:27 [Handle Access] cheat_etwti.ex (PID 1704) -> thread 1296 of PID=22244 op=create [SUSPEND_RESUME]
+etw log lines=2
+   LINE| 02:26:25 [Handle Access] cheat_etwti.ex (PID 1704) -> PID=22244 op=create [VM_OPERATION|VM_READ|VM_WRITE]
+   LINE| 02:26:27 [Handle Access] cheat_etwti.ex (PID 1704) -> thread 1296 of PID=22244 op=create [SUSPEND_RESUME]
+SESS(late): name=PeregrineETWThreatIntel state= buffers= eventsLost= realtimeLost= logmode=0x400100
+--- tool out ---
+   SYS| [ETW-TI] This process PID = 1704
+   SYS| [ETW-TI] Target PID = 22244
+   SYS| 
+   SYS| [ETW-TI] Handle acquired
+   SYS| 
+   SYS| [ETW-TI] 1/8  VirtualAllocEx (ALLOCVM_REMOTE)...
+   SYS|   OK: 0x0000027F860B0000
+   SYS| [ETW-TI] 2/8  WriteProcessMemory (WRITEVM_REMOTE)...
+   SYS|   OK: 19 bytes
+   SYS| [ETW-TI] 3/8  ReadProcessMemory (READVM_REMOTE)...
+   SYS|   OK: 19 bytes, data='PEREGRINE_ETW_TEST'
+   SYS| [ETW-TI] 4/8  VirtualProtectEx (PROTECTVM_REMOTE)...
+   SYS|   OK: changed to RWX
+   SYS| [ETW-TI] 5/8  SuspendThread (SUSPEND_THREAD)...
+   SYS|   OK: suspended TID 1296 (count=0)
+   SYS| [ETW-TI] 6/8  ResumeThread (RESUME_THREAD)...
+   SYS|   OK: resumed TID 1296 (count=1)
+   SYS| [ETW-TI] 7/8  VirtualAlloc RWX (ALLOCVM_LOCAL)...
+   SYS|   OK: 0x00000247B1B80000
+   SYS| [ETW-TI] 8/8  VirtualProtect to RWX (PROTECTVM_LOCAL)...
+CLICK ETW stop
+[etw-off] 1 new log line(s)
+   LOG| 02:26:47 [ETW-TI] ETW-TI stopped
+PASS ETW stopped (1 hit)
+CLICK Remove
+[rm] 1 new log line(s)
+   LOG| 02:26:49 removed PID 22244
+KILLED  22244
+diag done

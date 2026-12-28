@@ -147,3 +147,49 @@ NTSTATUS ProtectionSetProcessPPL(_In_ HANDLE ProcessId) {
 
     return status;
 }
+
+/*
+ * Removes the protection this driver stamped with ProtectionSetProcessPPL.
+ * Without it a PPL'd GUI cannot be closed or killed from user mode at all: taskkill gets
+ * ACCESS_DENIED and even SendMessageTimeoutW(WM_CLOSE) fails because UIPI refuses to deliver
+ * messages to a protected process, so every ETW-TI run used to end with a reboot.
+ */
+NTSTATUS ProtectionClearProcessPPL(_In_ HANDLE ProcessId) {
+    NTSTATUS status;
+    PEPROCESS process = NULL;
+
+    KdPrint(("Peregrine: ProtectionClearProcessPPL called for PID %lu\n", (ULONG)(ULONG_PTR)ProcessId));
+
+    if (g_ProtectionOffset == 0) {
+        status = FindProtectionOffset();
+        if (!NT_SUCCESS(status)) {
+            KdPrint(("Peregrine: Failed to find protection offset\n"));
+            return status;
+        }
+    }
+
+    status = PsLookupProcessByProcessId(ProcessId, &process);
+    if (!NT_SUCCESS(status)) {
+        KdPrint(("Peregrine: PsLookupProcessByProcessId failed for PID %lu: 0x%X\n",
+                 (ULONG)(ULONG_PTR)ProcessId, status));
+        return status;
+    }
+
+    PPS_PROTECTION protection = (PPS_PROTECTION)((PUCHAR)process + g_ProtectionOffset);
+
+    __try {
+        // Level 0 == Type PsProtectedTypeNone, Signer 0, Audit 0.
+        protection->u.Level = 0;
+        KdPrint(("Peregrine: Cleared protection for PID %lu\n", (ULONG)(ULONG_PTR)ProcessId));
+        status = STATUS_SUCCESS;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) {
+        KdPrint(("Peregrine: Exception while clearing PPL for PID %lu\n",
+                 (ULONG)(ULONG_PTR)ProcessId));
+        status = STATUS_ACCESS_VIOLATION;
+    }
+
+    ObDereferenceObject(process);
+
+    return status;
+}

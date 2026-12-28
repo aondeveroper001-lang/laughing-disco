@@ -1,0 +1,35 @@
+﻿
+start 02:24:19
+gui pid=4648 hwnd=0x2B0528
+TOOL game.exe pid=9904 args='' tag=etwgame
+etw target game.exe pid=9904
+SET-EDIT len=4 readback='9904'
+CLICK Add
+[add] 1 new log line(s)
+   LOG| 02:24:21 added PID 9904
+PASS protected add (1 hit)
+CLICK ETW-TI
+[etw-on] 2 new log line(s)
+   LOG| 02:24:23 [ETW-TI] Setting PPL and starting trace...
+   LOG| 02:24:23 [ETW-TI] ETW-TI started (PID 4648 set to PPL)
+PASS ETW started (1 hit)
+TOOL cheat_etwti.exe pid=19024 args='9904' tag=etwtiP
+[etw-events] 2 new log line(s)
+   LOG| 02:24:26 [Handle Access] cheat_etwti.ex (PID 19024) -> PID=9904 op=create [VM_OPERATION|VM_READ|VM_WRITE] [enforced: granted no dangerous bits]
+   LOG| 02:24:28 [Handle Access] cheat_etwti.ex (PID 19024) -> thread 20868 of PID=9904 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+FAIL ETW WRITEVM_REMOTE (expected /(?i)\[ETW-TI\].*WRITEVM_REMOTE/)
+FAIL ETW PROTECTVM_REMOTE (expected /(?i)\[ETW-TI\].*PROTECTVM_REMOTE/)
+FAIL ETW SUSPEND_THREAD (expected /(?i)\[ETW-TI\].*SUSPEND_THREAD/)
+FAIL ETW RESUME_THREAD (expected /(?i)\[ETW-TI\].*RESUME_THREAD/)
+FAIL ETW caller cheat_etwti (expected /(?i)\[ETW-TI\].*cheat_etwti/)
+KILLED pid=19024
+CLICK ETW stop
+[etw-off] 1 new log line(s)
+   LOG| 02:24:47 [ETW-TI] ETW-TI stopped
+PASS ETW stopped (1 hit)
+CLICK Remove
+[rm] 1 new log line(s)
+   LOG| 02:24:49 removed PID 9904
+PASS removed (1 hit)
+KILLED  9904
+RETEST: 4 passed, 5 failed

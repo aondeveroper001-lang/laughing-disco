@@ -1,0 +1,42 @@
+﻿
+start 02:25:15
+gui pid=4648 hwnd=0x2B0528
+TOOL game.exe pid=14808 args='' tag=etwsys
+etw target game.exe pid=14808
+SET-EDIT len=5 readback='14808'
+CLICK Add
+[add] 1 new log line(s)
+   LOG| 02:25:16 added PID 14808
+PASS protected add (1 hit)
+CLICK ETW-TI
+[etw-on] 2 new log line(s)
+   LOG| 02:25:19 [ETW-TI] Setting PPL and starting trace...
+   LOG| 02:25:19 [ETW-TI] ETW-TI started (PID 4648 set to PPL)
+PASS ETW started (1 hit)
+[etw-events] 2 new log line(s)
+   LOG| 02:25:21 [Handle Access] cheat_etwti.ex (PID 21968) -> PID=14808 op=create [VM_OPERATION|VM_READ|VM_WRITE]
+   LOG| 02:25:23 [Handle Access] cheat_etwti.ex (PID 21968) -> thread 20968 of PID=14808 op=create [SUSPEND_RESUME]
+FAIL ETW WRITEVM_REMOTE (expected /(?i)\[ETW-TI\].*WRITEVM_REMOTE/)
+FAIL ETW PROTECTVM_REMOTE (expected /(?i)\[ETW-TI\].*PROTECTVM_REMOTE/)
+FAIL ETW SUSPEND_THREAD (expected /(?i)\[ETW-TI\].*SUSPEND_THREAD/)
+FAIL ETW RESUME_THREAD (expected /(?i)\[ETW-TI\].*RESUME_THREAD/)
+FAIL ETW caller cheat_etwti (expected /(?i)\[ETW-TI\].*cheat_etwti/)
+--- SYSTEM tool output tail ---
+   SYS|   OK: changed to RWX
+   SYS| 
+   SYS| [ETW-TI] All 8 operations complete.
+   SYS| [ETW-TI] Check Peregrine for: ALLOCVM_REMOTE, WRITEVM_REMOTE, READVM_REMOTE,
+   SYS|          PROTECTVM_REMOTE, SUSPEND_THREAD, RESUME_THREAD,
+   SYS|          ALLOCVM_LOCAL, PROTECTVM_LOCAL
+   SYS| 
+   SYS| Press Enter to exit.
+CLICK ETW stop
+[etw-off] 1 new log line(s)
+   LOG| 02:25:43 [ETW-TI] ETW-TI stopped
+PASS ETW stopped (1 hit)
+CLICK Remove
+[rm] 1 new log line(s)
+   LOG| 02:25:46 removed PID 14808
+PASS removed (1 hit)
+KILLED  14808
+SYSRETEST: 4 passed, 5 failed

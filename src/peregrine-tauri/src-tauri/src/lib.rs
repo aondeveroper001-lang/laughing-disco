@@ -5,6 +5,7 @@ mod detections;
 mod etw_ti;
 mod hwid;
 mod protected_pids;
+mod update;
 
 use driver_comm::{DllArch, DriverHandle, InjectRole};
 use serde::Serialize;
@@ -206,6 +207,23 @@ fn set_ppl(pid: u32) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn clear_ppl(pid: u32) -> Result<(), String> {
+    DriverHandle::open()?.clear_ppl(pid)
+}
+
+/// Swaps this GUI's own image for a signed staged build and relaunches, without a driver stop.
+/// The reply is flushed by exiting a moment after returning, so the caller sees the outcome.
+#[tauri::command]
+fn install_update(stage: Option<String>) -> Result<String, String> {
+    let msg = update::install_update(stage)?;
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        std::process::exit(0);
+    });
+    Ok(msg)
+}
+
+#[tauri::command]
 fn scan_drivers() -> Result<(), String> {
     DriverHandle::open()?.scan_drivers()
 }
@@ -272,34 +290,62 @@ fn start_etw_ti(app: tauri::AppHandle) -> Result<String, String> {
 #[tauri::command]
 fn stop_etw_ti() -> Result<String, String> {
     etw_ti::stop_etw_session().map_err(|e| format!("ETW-TI: {e}"))?;
-    Ok("ETW-TI stopped".into())
+    // The TI provider only streams to a PPL consumer, so starting it protected this process — and
+    // a PPL process cannot be closed, killed or even sent WM_CLOSE from user mode. Undo that here,
+    // otherwise every ETW-TI session ends with a reboot.
+    let note = match DriverHandle::open().and_then(|d| d.clear_ppl(std::process::id())) {
+        Ok(()) => ", protection cleared",
+        Err(_) => ", protection NOT cleared",
+    };
+    Ok(format!("ETW-TI stopped{note}"))
 }
 
+/// Scan commands run on a blocking pool thread: a sync `#[tauri::command]` executes on
+/// the WebView main thread, so one slow kernel round-trip freezes the whole UI (UIA reads
+/// block, window reports Not Responding) until it returns.
 #[tauri::command]
-fn check_modules(pid: u32) -> Result<Vec<detections::patch::ModuleCheck>, String> {
-    detections::patch::check_process_modules(pid)
+async fn check_modules(pid: u32) -> Result<Vec<detections::patch::ModuleCheck>, String> {
+    tauri::async_runtime::spawn_blocking(move || detections::patch::check_process_modules(pid))
+        .await
+        .map_err(|e| format!("module scan died: {e}"))?
 }
 
 /// Regions a VAD scan of `pid` will flag that are verifiably MinHook
 /// trampolines of our own injected DLL (see `own_hook_regions`).
 #[tauri::command]
-fn own_hook_regions(pid: u32) -> Result<Vec<u64>, String> {
-    detections::patch::own_hook_regions(pid)
+async fn own_hook_regions(pid: u32) -> Result<Vec<u64>, String> {
+    tauri::async_runtime::spawn_blocking(move || detections::patch::own_hook_regions(pid))
+        .await
+        .map_err(|e| format!("own-hook scan died: {e}"))?
 }
 
 #[tauri::command]
-fn check_iat(pid: u32) -> Result<Vec<detections::hooks::IatHook>, String> {
-    detections::hooks::check_iat_hooks(pid)
+async fn check_iat(pid: u32) -> Result<Vec<detections::hooks::IatHook>, String> {
+    tauri::async_runtime::spawn_blocking(move || detections::hooks::check_iat_hooks(pid))
+        .await
+        .map_err(|e| format!("IAT scan died: {e}"))?
 }
 
 #[tauri::command]
-fn check_eat(pid: u32) -> Result<Vec<detections::hooks::EatHook>, String> {
-    detections::hooks::check_eat_hooks(pid)
+async fn check_eat(pid: u32) -> Result<Vec<detections::hooks::EatHook>, String> {
+    tauri::async_runtime::spawn_blocking(move || detections::hooks::check_eat_hooks(pid))
+        .await
+        .map_err(|e| format!("EAT scan died: {e}"))?
 }
 
+/// `deep=true` suspends each thread for a context read (RIP + debug registers). Bounded
+/// per thread in `threads.rs`; the light mode is the default for the button and the ticker.
 #[tauri::command]
-fn check_threads(pid: u32) -> Result<Vec<detections::threads::ThreadInfo>, String> {
-    detections::threads::check_all_threads(pid)
+async fn check_threads(
+    pid: u32,
+    deep: Option<bool>,
+) -> Result<Vec<detections::threads::ThreadInfo>, String> {
+    let deep = deep.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        detections::threads::check_all_threads_opts(pid, deep)
+    })
+    .await
+    .map_err(|e| format!("thread scan died: {e}"))?
 }
 
 #[tauri::command]
@@ -360,14 +406,27 @@ fn start_ipc_polling(app: AppHandle, status: SharedBackendStatus) {
 /// trusted GUI (idempotent for the same process).
 fn open_trusted() -> Result<DriverHandle, String> {
     let h = DriverHandle::open()?;
-    h.trust_self().map_err(|e| {
-        format!(
-            "the driver refused to trust this GUI ({e}) — another process already \
-             holds the driver's trust; only one GUI can run, and anything else \
-             holding it is hostile"
-        )
-    })?;
-    Ok(h)
+    let mut last = String::new();
+    // After install_update the previous GUI is still on its way out, and its pid holds the trust
+    // slot until the process-notify routine runs. Retry briefly instead of making whoever updated
+    // the AC click Reconnect; a genuinely hostile holder still ends in the same refusal.
+    for i in 0..8 {
+        match h.trust_self() {
+            Ok(()) => {
+                if i > 0 {
+                    eprintln!("[DBG] trust granted on attempt {}", i + 1);
+                }
+                return Ok(h);
+            }
+            Err(e) => last = e,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    Err(format!(
+        "the driver refused to trust this GUI ({last}) — another process already \
+         holds the driver's trust; only one GUI can run, and anything else \
+         holding it is hostile"
+    ))
 }
 
 /// Pause between polls while the kernel queue is empty.
@@ -482,6 +541,7 @@ pub fn run() {
             remove_pid,
             clear_pids,
             set_ppl,
+            clear_ppl,
             scan_drivers,
             scan_ob_callbacks,
             system_check,
@@ -500,6 +560,7 @@ pub fn run() {
             scan_vad,
             collect_hwid,
             scan_overlays,
+            install_update,
         ])
         .setup(|app| {
             detections::threads::enable_debug_privilege();

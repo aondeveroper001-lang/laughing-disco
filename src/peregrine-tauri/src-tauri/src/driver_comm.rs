@@ -50,6 +50,7 @@ mod cmd {
     pub const SET_SENSOR_DLL_X86: u8 = 16;
     pub const ADD_SENSOR_TARGET: u8 = 17;
     pub const TRUST_CALLER: u8 = 18;
+    pub const CLEAR_PPL: u8 = 19;
 }
 
 /// Which inject profile a DLL path or target belongs to.
@@ -244,6 +245,12 @@ impl DriverHandle {
 
     pub fn set_ppl(&self, pid: u32) -> Result<(), String> {
         self.send_pid_command(cmd::SET_PPL, pid)
+    }
+
+    /// Lifts protection set by `set_ppl`. A PPL process cannot be closed or killed from user
+    /// mode, so anything that self-protects has to be able to undo it.
+    pub fn clear_ppl(&self, pid: u32) -> Result<(), String> {
+        self.send_pid_command(cmd::CLEAR_PPL, pid)
     }
 
     pub fn scan_drivers(&self) -> Result<(), String> {

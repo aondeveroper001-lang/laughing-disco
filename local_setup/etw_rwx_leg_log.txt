@@ -1,0 +1,99 @@
+﻿
+start 07:14:57 gui=21544 errlog=test2_stderr.txt
+CLICK ETW-TI
+[rwx-start] 21 new log line(s)
+   LOG| 06:56:01 [Driver] kernel component online
+   LOG| 06:56:01 connected (GUI PID 21544 trusted) | game-x64: NOT FOUND | game-x86: NOT FOUND | sensor-x64: NOT FOUND | sensor-x86: NOT FOUND
+   LOG| 06:56:01 [Driver] kernel state adopted: 0 protected PID(s), 1 Game / 0 Sensor target(s)
+   LOG| 07:00:08 [ETW-TI] Setting PPL and starting trace...
+   LOG| 07:00:08 [ETW-TI] ETW-TI started (PID 21544 set to PPL)
+   LOG| 07:00:33 added PID 6564
+   LOG| 07:00:35 [Handle Access] cheat_etwti.ex (PID 26740) -> PID=6564 op=create [VM_OPERATION|VM_READ|VM_WRITE] [enforced: granted no dangerous bits]
+   LOG| 07:00:37 [Handle Access] cheat_etwti.ex (PID 26740) -> thread 26324 of PID=6564 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+   LOG| 07:01:01 [ETW-TI] ETW-TI stopped, protection NOT cleared
+   LOG| 07:01:06 [Handle Access] powershell.exe (PID 3264) -> PID=6564 op=create [TERMINATE] [enforced: granted no dangerous bits]
+   LOG| 07:01:06 removed PID 6564
+   LOG| 07:06:11 [ETW-TI] Setting PPL and starting trace...
+   LOG| 07:06:11 [ETW-TI] ETW-TI started (PID 21544 set to PPL)
+   LOG| 07:07:15 PID input is empty
+   LOG| 07:07:43 [PPL] set PID 16144
+   LOG| 07:07:45 [ETW-TI] ETW-TI stopped, protection NOT cleared
+   LOG| 07:12:42 [ETW-TI] Setting PPL and starting trace...
+   LOG| 07:12:42 [ETW-TI] ETW-TI started (PID 21544 set to PPL)
+   LOG| 07:13:05 [ETW-TI] ETW-TI stopped, protection NOT cleared
+   LOG| 07:14:57 [ETW-TI] Setting PPL and starting trace...
+   LOG| 07:14:57 [ETW-TI] ETW-TI started (PID 21544 set to PPL)
+plain target pid=6564 (NOT in the protected set)
+TOOL cheat_etwti_rwx.exe pid=9028 args='6564' tag=rwx-a
+  T| [RWX] self PID = 9028 / [RWX] target PID = 6564 / [RWX] handle acquired / [RWX] 1/3 VirtualAllocEx RWX ... OK / [RWX] 2/3 WriteProcessMemory ... OK (6 bytes) / [RWX] 3/3 ReadProcessMemory ... OK (8 bytes) / [RWX] done
+--- LEG A alloc-RWX-upfront caller=9028 target=6564: rows naming this pair=1 (all remote/keys seen=20)
+  MINE| [EtwTi] REMOTE #1 ALLOCVM_REMOTE caller=9028 target=6564 base=0x1a92bd90000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000001000 id=4 task=4 -> QUEUEAPC_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000002000 id=24 task=4 -> QUEUEAPC_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000000002 id=26 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000010000000000 id=35 task=13 (unclassified)
+  KEY| [EtwTi] new key kw=0x8000000000000004 id=1 task=1 -> ALLOCVM_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000001000 id=4 task=4 -> QUEUEAPC_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000000004 id=1 task=1 -> ALLOCVM_REMOTE/remote
+  REM| [EtwTi] REMOTE #1 QUEUEAPC_REMOTE caller=24580 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+  REM| [EtwTi] REMOTE #1 QUEUEAPC_REMOTE caller=4 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000002000 id=24 task=4 tdh=true
+  REM| [EtwTi] REMOTE #2 ALLOCVM_REMOTE caller=3920 target=26092 base=0x2ca37ba0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #3 ALLOCVM_REMOTE caller=3920 target=26092 base=0x2ca37630000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #4 ALLOCVM_REMOTE caller=3920 target=25160 base=0x1ef668b0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #5 ALLOCVM_REMOTE caller=3920 target=25160 base=0x1ef66970000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #6 QUEUEAPC_REMOTE caller=1748 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+  REM| [EtwTi] REMOTE #7 ALLOCVM_REMOTE caller=8356 target=8824 base=0x22e44ec0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #1 ALLOCVM_REMOTE caller=9028 target=6564 base=0x1a92bd90000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+TOOL cheat_etwti.exe pid=7260 args='6564' tag=rwx-b
+  T| [ETW-TI] This process PID = 7260 / [ETW-TI] Target PID = 6564 / [ETW-TI] Handle acquired / [ETW-TI] 1/8  VirtualAllocEx (ALLOCVM_REMOTE)... / OK: 0x000001A92BEC0000 / [ETW-TI] 2/8  WriteProcessMemory (WRITEVM_REMOTE)... / OK: 19 bytes / [ETW-TI] 3/8  ReadProcessMemory (READVM_REMOTE)... / OK: 19 bytes, data='PEREGRINE_ETW_TEST' / [ETW-TI] 4/8  VirtualProtectEx (PROTECTVM_REMOTE)... / OK: changed to RWX / [ETW-TI] 5/8  SuspendThread (SUSPEND_THREAD)... / OK: suspended TID 26324 (count=0) / [ETW-TI] 6/8  ResumeThread (RESUME_THREAD)... / OK: resumed TID 26324 (count=1) / [ETW-TI] 7/8  VirtualAlloc RWX (ALLOCVM_LOCAL)... / OK: 0x0000019C9DEC0000 / [ETW-TI] 8/8  VirtualProtect to RWX (PROTECTVM_LOCAL)... / OK: changed to RWX / [ETW-TI] All 8 operations complete. / [ETW-TI] Check Peregrine for: ALLOCVM_REMOTE, WRITEVM_REMOTE, READVM_REMOTE, / PROTECTVM_REMOTE, SUSPEND_THREAD, RESUME_THREAD, / ALLOCVM_LOCAL, PROTECTVM_LOCAL / Press Enter to exit.
+--- LEG B alloc-RW-then-protect caller=7260 target=6564: rows naming this pair=0 (all remote/keys seen=22)
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000001000 id=4 task=4 -> QUEUEAPC_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000002000 id=24 task=4 -> QUEUEAPC_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000000002 id=26 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000010000000000 id=35 task=13 (unclassified)
+  KEY| [EtwTi] new key kw=0x8000000000000004 id=1 task=1 -> ALLOCVM_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000001000 id=4 task=4 -> QUEUEAPC_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000000001 id=6 task=1 -> ALLOCVM_LOCAL/local
+  KEY| [EtwTi] new key kw=0x8000000000000004 id=1 task=1 -> ALLOCVM_REMOTE/remote
+  KEY| [EtwTi] new key kw=0x8000000000001000 id=4 task=4 -> QUEUEAPC_REMOTE/remote
+  REM| [EtwTi] REMOTE #1 QUEUEAPC_REMOTE caller=24580 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+  REM| [EtwTi] REMOTE #1 QUEUEAPC_REMOTE caller=4 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000002000 id=24 task=4 tdh=true
+  REM| [EtwTi] REMOTE #2 ALLOCVM_REMOTE caller=3920 target=26092 base=0x2ca37ba0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #3 ALLOCVM_REMOTE caller=3920 target=26092 base=0x2ca37630000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #4 ALLOCVM_REMOTE caller=3920 target=25160 base=0x1ef668b0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #5 ALLOCVM_REMOTE caller=3920 target=25160 base=0x1ef66970000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #6 QUEUEAPC_REMOTE caller=1748 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+  REM| [EtwTi] REMOTE #7 ALLOCVM_REMOTE caller=8356 target=8824 base=0x22e44ec0000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #1 ALLOCVM_REMOTE caller=9028 target=6564 base=0x1a92bd90000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  REM| [EtwTi] REMOTE #2 QUEUEAPC_REMOTE caller=1852 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+CLICK ETW stop
+[rwx-stop] 1 new log line(s)
+   LOG| 07:15:23 [ETW-TI] ETW-TI stopped, protection NOT cleared
+  ERR| [EtwTi] ProcessTrace returned WIN32_ERROR(0) after 25.6571928s (records=957 remote=2)
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=2360 classified=2360
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=3666 classified=3666
+  HIST| [EtwTi] key kw=0x2 id=26 task=1 total=2 classified=2
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=5 classified=5
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x2000 id=24 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x10000000000 id=35 task=13 total=1 classified=0
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=1052 classified=1052
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=955 classified=955
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=1 classified=1
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+stderr rows in this window=22
+  ALL| [EtwTi] new key kw=0x8000000000000004 id=1 task=1 -> ALLOCVM_REMOTE/remote
+  ALL| [EtwTi] REMOTE #1 ALLOCVM_REMOTE caller=9028 target=6564 base=0x1a92bd90000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  ALL| [EtwTi] new key kw=0x8000000000001000 id=4 task=4 -> QUEUEAPC_REMOTE/remote
+  ALL| [EtwTi] REMOTE #2 QUEUEAPC_REMOTE caller=1852 target=3832 base=0x7ffa282f79c0 prot=0x0 last=0x0 kw=0x8000000000001000 id=4 task=4 tdh=true
+  ALL| [EtwTi] ProcessTrace returned WIN32_ERROR(0) after 25.6571928s (records=957 remote=2)
+VERDICT A rwx-at-alloc rows=1 | B rw-then-protect rows=0
+rwx leg done

@@ -233,6 +233,30 @@
     }
   }
 
+  async function clearPpl() {    const pid = requirePid();
+    if (pid === null) return;
+    if (!requireDriver()) return;
+    try {
+      await invoke("clear_ppl", { pid });
+      addLog(`[PPL] cleared PID ${pid}`, "ppl");
+    } catch (e: any) {
+      addLog(`clear_ppl failed: ${e}`, "err");
+    }
+  }
+
+  // The backend exits right after replying, so the promise may never settle. Both outcomes are the
+  // same request: the swap itself already happened, and a thrown reply only means the window died.
+  async function installUpdate() {
+    if (!requireDriver()) return;
+    addLog("[UPDATE] swapping image from C:\\PeregrineStage — this GUI will relaunch", "info");
+    try {
+      const msg = await invoke<string>("install_update", { stage: null });
+      addLog(`[UPDATE] ${msg}`, "apc_ok");
+    } catch (e: any) {
+      addLog(`[UPDATE] ${e}`, "err");
+    }
+  }
+
   async function checkModules() {
     const pid = requirePid();
     if (pid === null) return;
@@ -290,14 +314,15 @@
     } catch (e: any) { addLog(`EAT scan failed: ${e}`, "err"); }
   }
 
-  async function checkThreads() {
+  async function checkThreads(deep = false) {
     const pid = requirePid();
     if (pid === null) return;
-    addLog(`[Thread Scan] Checking PID ${pid}...`, "info");
+    addLog(`[Thread Scan] Checking PID ${pid} (${deep ? "deep: suspend + read context" : "light: no suspend"})...`, "info");
     try {
-      const res: any[] = await invoke("check_threads", { pid });
+      const res: any[] = await invoke("check_threads", { pid, deep });
       let sus = 0;
       let drActive = 0;
+      let noCtx = 0;
       for (const t of res) {
         if (t.suspicious) {
           sus++;
@@ -314,17 +339,20 @@
         }
         // DR7 bits 0-7 enable DR0-DR3. Nothing in Peregrine sets hardware
         // breakpoints, so any enabled one on a game thread is a finding.
-        if (Number(t.dr7) & 0xff) {
+        // Only meaningful when this row actually carried a context read.
+        if (t.ctx_read && (Number(t.dr7) & 0xff)) {
           drActive++;
           const h = (v: any) => `0x${Number(v).toString(16).toUpperCase()}`;
           addLog(`[HW BREAKPOINT TID ${t.tid}] DR7=${h(t.dr7)} DR0=${h(t.dr0)} DR1=${h(t.dr1)} DR2=${h(t.dr2)} DR3=${h(t.dr3)}`, "suspicious");
         }
+        if (deep && !t.ctx_read) noCtx++;
       }
       const drNote = drActive > 0 ? `, ${drActive} with HW breakpoints` : "";
       if (res.length === 0) {
         addLog(`[Thread Scan] 0 threads for PID ${pid} — process gone or Toolhelp/OpenThread failed (see console)`, "err");
       } else {
-        addLog(`[Thread Scan] ${res.length} threads, ${sus} suspicious${drNote}`, sus > 0 ? "suspicious" : "info");
+        const ctxNote = deep ? (noCtx ? `, ${noCtx} without context (open denied or timed out)` : ", all contexts read") : "";
+        addLog(`[Thread Scan] ${res.length} threads, ${sus} suspicious${drNote}${ctxNote}`, sus > 0 ? "suspicious" : "info");
       }
     } catch (e: any) { addLog(`thread scan failed: ${e}`, "err"); }
   }
@@ -377,11 +405,9 @@
     const executable = d.executable === true;
 
     // Game-centric filter:
-    //  EXTERNAL: target is protected game (any remote caller)
-    //  INTERNAL: caller==target==protected AND interesting (exec alloc/protect/map, write, APC/ctx)
+    //  EXTERNAL: any remote-scope row renders (protected game target or not)
+    //  INTERNAL: local rows are our own DLL traffic and never cheat signal → dropped
     const targetProtected = protectedPids.includes(target);
-    const callerProtected = protectedPids.includes(caller);
-    if (!targetProtected && !callerProtected) return;
 
     const isLocal = scope === "local" || caller === target;
     if (isLocal) {
@@ -391,18 +417,20 @@
       // Callstack/HWBP IPC, not local TI spam. Drop all local TI for AC log.
       return;
     }
-    // External only: require target game
-    if (!targetProtected) return;
+    // Remote rows render whatever the target is. Measured 2026-12-28: the exec-at-alloc
+    // ALLOCVM_REMOTE record for a plain (unprotected) target was delivered to the frontend and
+    // thrown away here — that, not the kernel, is why the lane looked blind.
 
-    // Process-create / CSRSS / shells touching the new process — not cheat signal.
+    // Process-create / CSRSS / shells touching the protected game — not cheat signal. The same
+    // names acting on any *other* process are the only remote records this box produces
+    // (svchost→powershell, explorer→child), so the noise list must not reach those rows.
     const cname = ((d.caller_name as string) || "").toLowerCase();
     const systemNoise = [
       "csrss.exe", "smss.exe", "lsass.exe", "services.exe", "svchost.exe",
       "powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe", "explorer.exe",
       "runtimebroker.exe", "dllhost.exe",
     ];
-    if (systemNoise.some((n) => cname === n || cname.endsWith("\\" + n))) {
-      // Keep only high-signal remote types from non-system (never from these).
+    if (targetProtected && systemNoise.some((n) => cname === n || cname.endsWith("\\" + n))) {
       return;
     }
 
@@ -410,13 +438,21 @@
     const targetLabel = d.target_name ? `${d.target_name}(${target})` : `PID ${target}`;
     const tid = d.caller_tid ? ` TID ${d.caller_tid}` : "";
 
-    const tag =
+    let tag =
       sev === "critical" ? "suspicious" :
       sev === "high" ? "suspicious" :
       sev === "medium" ? "handle" :
       "info";
+    let sevMark = sev === "critical" ? "!! " : sev === "high" ? "! " : "";
 
-    const sevMark = sev === "critical" ? "!! " : sev === "high" ? "! " : "";
+    if (!targetProtected) {
+      // Off-game rows prove the lane is live; they are not detections. READVM_REMOTE is what
+      // debuggers and AV poll with, so that one stays out.
+      if (t.startsWith("READVM")) return;
+      tag = "info";
+      sevMark = "";
+    }
+
     const execMark = executable ? " [X]" : "";
     const isSuspendResume = t.includes("SUSPEND") || t.includes("RESUME");
 
@@ -1024,6 +1060,7 @@
       <span class="label">STATUS:</span>
       <span style="color: {statusColor}; font-weight: bold">{status}</span>
       <button class="btn-small" onclick={syncDriverState}>Reconnect</button>
+      <button class="btn-small" onclick={installUpdate} title="Swap this GUI for the signed image staged in C:\\PeregrineStage and relaunch — no driver stop needed">Update</button>
     </div>
     <div class="pids">
       Protected: {protectedPids.length ? protectedPids.join(", ") : "None"}
@@ -1040,6 +1077,7 @@
     <button class="btn" onclick={removePid}>Remove</button>
     <button class="btn" onclick={clearAll}>Clear</button>
     <button class="btn accent" onclick={setPpl}>PPL</button>
+    <button class="btn" onclick={clearPpl} title="Remove the protection set above — a PPL'd window cannot be closed or killed by anyone else">PPL off</button>
     <span style="color:#585b70">|</span>
     <input type="text" bind:value={targetInput} placeholder="C:\path\to\target.exe" class="pid-input" style="width:220px" title="Full path of the executable — targets are matched by full image path, never by file name" />
     <button class="btn accent" onclick={() => addTarget("game")} title="Inject Game DLL + auto-protect">Game</button>
@@ -1049,7 +1087,8 @@
     <button class="btn" onclick={checkModules}>Modules</button>
     <button class="btn" onclick={checkIat}>IAT</button>
     <button class="btn" onclick={checkEat}>EAT</button>
-    <button class="btn" onclick={checkThreads}>Threads</button>
+    <button class="btn" onclick={() => checkThreads(false)} title="Thread scan without suspending any thread (start-address attribution)">Threads</button>
+    <button class="btn" style="background:#fab387;color:black" onclick={() => checkThreads(true)} title="Deep: suspends each thread briefly for RIP + debug registers (bounded per thread)">Threads+</button>
     <button class="btn" style="background:#f472b6;color:white" onclick={scanVad}>VAD</button>
     <button class="btn" style="background:#fbbf24;color:black" onclick={scanSignatures}>YARA</button>
     <button class="btn warn" onclick={scanBlacklist}>Blacklist</button>

@@ -460,7 +460,7 @@ pub fn own_hook_regions(pid: u32) -> Result<Vec<u64>, String> {
     };
 
     let proc = ProcessHandle::open(pid).ok_or("OpenProcess failed")?;
-    let modules = proc.modules();
+    let modules = proc.modules()?;
     let own = own_dll_ranges(&modules);
     if own.is_empty() {
         return Ok(Vec::new());
@@ -577,7 +577,7 @@ fn wow64_fixup(disk_path: &str, base: usize) -> String {
 
 pub fn check_process_modules(pid: u32) -> Result<Vec<ModuleCheck>, String> {
     let proc = ProcessHandle::open(pid).ok_or("OpenProcess failed")?;
-    let modules = proc.modules();
+    let modules = proc.modules()?;
     let own = own_dll_ranges(&modules);
     let mut results = Vec::new();
     let max_bytes = 8 * 1024 * 1024;
