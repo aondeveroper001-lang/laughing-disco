@@ -1,0 +1,70 @@
+﻿
+start 10:05:51 gui=26424 hold=12000 skipTls
+DRIVER installed 55176B 30E948629F34 mtime=12-28 08:16:15
+DRIVER built 53760B EA58663A4589 mtime=12-28 09:58:56
+NOTE the LOADED image is the one installed when the service started. installed != built means this run measures the OLD whole-SID-class exemption.
+CLICK PPL
+pf-stamp matched=1 after 1s :: 10:05:58 [PPL] set PID 27620
+preflight while stamped: REFUSED: Exception calling "Kill" with "0" argument(s): "Access is denied" (killed = the stamp is not enforcing) [stamp row seen=1]
+CLICK PPL off
+pf-clear matched=1 after 1s :: 10:06:00 [PPL] cleared PID 27620
+preflight after clear: killed
+preflight OK - cmd 19 works, stamps enforce, the UI row sink works
+CLICK Clear
+pre-clear matched=7 after 0s :: 09:49:20 cleared all PIDs
+TOOL game.exe pid=23448 args='' tag=bm-plain-game
+bm-plain target=23448 tid=25296 protected=True pplTarget=False pplCaller=False systemCaller=False
+CLICK Add
+protect- matched=1 after 1s :: 10:06:09 added PID 23448
+TOOL(detached) cheat_etwti_pair pid=26688 args='23448 12000 25296' tag=bm-plain-tool
+bm-plain toolExited=True protectedRow=1 openProcReturned=10 openProcErr=0 OPS_BLOCKED=True (VirtualAllocEx denied) HA_PAIR_ROWS=1 HA_enforced=0 HA_ANY_ON_TARGET=8 (baseline 0) HA_ANY_ENFORCED=7 matcher caller=26688 target=23448
+  T| [PAIR] self=26688 target=23448 tid=25296 hold=12000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> FAILED
+  T| err=5
+  T| [PAIR] done
+  HA| 10:06:22 [Handle Access] cheat_etwti_pa (PID 26688) -> PID=23448 op=create [TERMINATE] [enforced: granted no dangerous bits]
+  HA| 10:06:22 [Handle Access] cheat_etwti_pa (PID 26688) -> PID=23448 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+  HA| 10:06:22 [Handle Access] cheat_etwti_pa (PID 26688) -> PID=23448 op=create [CREATE_THREAD] [enforced: granted no dangerous bits]
+  HA| 10:06:22 [Handle Access] cheat_etwti_pa (PID 26688) -> PID=23448 op=create [VM_OPERATION] [enforced: granted no dangerous bits]
+  HA| 10:06:22 [Handle Access] cheat_etwti_pa (PID 26688) -> PID=23448 op=create [VM_READ] [enforced: granted no dangerous bits]
+  HA| 10:06:22 [Handle Access] cheat_etwti_pa (PID 26688) -> PID=23448 op=create [VM_WRITE] [enforced: granted no dangerous bits]
+  HA| 10:06:22 [Handle Access] cheat_etwti_pa (PID 26688) -> PID=23448 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits] (+1 identical suppressed)
+  HA| 10:06:25 [Handle Access] PID 26688 -> PID=23448 (process): 1 repeated opens were rate-limited
+CLICK Remove
+unprotect- matched=1 after 1s :: 10:06:28 removed PID 23448
+TOOL game.exe pid=7788 args='' tag=bm-sys-game
+bm-sys target=7788 tid=12616 protected=True pplTarget=False pplCaller=False systemCaller=True
+CLICK Add
+protect- matched=1 after 1s :: 10:06:36 added PID 7788
+SC create: [SC] CreateService SUCCESS
+SC start dispatched for PeregrineObBench
+TOOL(system-service) cheat_etwti_pair pid=27276 args='7788 12000 12616' tag=bm-sys-tool
+bm-sys toolExited=True protectedRow=1 openProcReturned=0 openProcErr=0 OPS_BLOCKED=False (VirtualAllocEx not-reached) HA_PAIR_ROWS=1 HA_enforced=0 HA_ANY_ON_TARGET=9 (baseline 0) HA_ANY_ENFORCED=0 matcher caller=27276 target=7788
+  HA| 10:06:49 [Handle Access] cheat_etwti_pa (PID 27276) -> PID=7788 op=create [TERMINATE]
+  HA| 10:06:49 [Handle Access] cheat_etwti_pa (PID 27276) -> PID=7788 op=create [SUSPEND_RESUME]
+  HA| 10:06:49 [Handle Access] cheat_etwti_pa (PID 27276) -> PID=7788 op=create [CREATE_THREAD]
+  HA| 10:06:49 [Handle Access] cheat_etwti_pa (PID 27276) -> PID=7788 op=create [VM_OPERATION]
+  HA| 10:06:49 [Handle Access] cheat_etwti_pa (PID 27276) -> PID=7788 op=create [VM_READ]
+  HA| 10:06:49 [Handle Access] cheat_etwti_pa (PID 27276) -> PID=7788 op=create [VM_WRITE]
+  HA| 10:06:49 [Handle Access] cheat_etwti_pa (PID 27276) -> PID=7788 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] (+1 identical suppressed)
+  HA| 10:06:50 [Handle Access] cheat_etwti_pa (PID 27276) -> thread 12616 of PID=7788 op=create [SUSPEND_RESUME|GET_CONTEXT|SET_CONTEXT]
+  HA| 10:06:51 [Handle Access] PID 27276 -> PID=7788 (process): 1 repeated opens were rate-limited
+CLICK Remove
+unprotect- matched=1 after 1s :: 10:06:55 removed PID 7788
+CLICK Clear
+final-clear matched=8 after 0s :: 10:06:02 cleared all PIDs
+game.exe left after cleanup: 7788 23448
+service state after cleanup: [SC] EnumQueryServicesStatus:OpenService FAILED 1060:
+VERDICT plain: rows=1 enforced=0 opens=10/10 opsBlocked=True | sys: rows=1 enforced=0 opens=0/10 opsBlocked=False | tls: skipped
+ANSWER: UNEXPECTED bm-sys shape - read the bm-sys block by hand (rows/enf/opens/opsBlocked above).

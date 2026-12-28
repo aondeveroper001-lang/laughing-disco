@@ -8,10 +8,11 @@
  * Report + enforce: dangerous access bits are reported with the original
  * requested mask, then stripped from the handle the caller actually receives.
  * Benign bits (QUERY_LIMITED_INFORMATION, SYNCHRONIZE, ...) pass untouched.
- * OS service callers (LOCAL SYSTEM / LOCAL SERVICE / NETWORK SERVICE tokens)
- * are reported but never stripped: lsass maps Schannel credential state into
- * the client through its process handle and losing VM_READ/VM_WRITE/
- * VM_OPERATION there breaks every TLS connection the game makes.
+ * The only exempt caller is the lsass process itself (resolved once at
+ * registration): lsass maps Schannel credential state into the client through
+ * its process handle and losing VM_READ/VM_WRITE/VM_OPERATION there breaks
+ * every TLS connection the game makes. Other service-account processes
+ * (LocalSystem / LocalService / NetworkService) are stripped like any caller.
  *
  * Reporting policy
  *   - target (or the thread's owning process) must be PROTECTED
@@ -245,32 +246,173 @@ VOID ObFlushSuppressedReports(VOID)
 }
 
 /* ------------------------------------------------------------------ */
-/*  OS service caller check                                            */
+/*  Exempt caller check — the real lsass, not the service SID class     */
 /* ------------------------------------------------------------------ */
 /*
- * lsass.exe (Schannel credentials), csrss.exe, WMI providers, Defender and the
- * gaming services open the game with dangerous bits as part of normal OS
- * operation. Stripping them breaks the game itself (login dies with a network
- * error because TLS setup loses its lsass handle). Services are still reported
- * so the GUI shows them; only enforcement is skipped.
+ * Schannel keeps its credential state in lsass, which opens the client process
+ * with VM rights to map that state back in. Stripping lsass breaks every TLS
+ * handshake the game makes (login dies with a network error), so it is the one
+ * OS caller the strip has to tolerate. It used to tolerate every LocalSystem /
+ * LocalService / NetworkService token, which is the class a service-resident
+ * cheat runs under, so the exemption is pinned to the lsass process object
+ * resolved once at registration. csrss, WMI providers, Defender and the gaming
+ * services are now stripped like any other caller and still reported.
  */
-static BOOLEAN ObCallerIsService(VOID)
+
+/* SystemProcessInformation is not described in the km headers. This is the
+   published x64 prefix; the C_ASSERT lines fail the build if it is wrong. */
+typedef struct _OB_SYS_PROC_ENTRY {
+    ULONG NextEntryOffset;
+    ULONG NumberOfThreads;
+    UCHAR Reserved1[48];
+    UNICODE_STRING ImageName;
+    LONG BasePriority;
+    HANDLE UniqueProcessId;
+} OB_SYS_PROC_ENTRY, *POB_SYS_PROC_ENTRY;
+
+C_ASSERT(FIELD_OFFSET(OB_SYS_PROC_ENTRY, ImageName) == 56);
+C_ASSERT(FIELD_OFFSET(OB_SYS_PROC_ENTRY, UniqueProcessId) == 80);
+
+/* Undocumented in the km headers (same local declaration as DriverScan.c). */
+NTSYSAPI NTSTATUS NTAPI ZwQuerySystemInformation(
+    _In_ ULONG SystemInformationClass,
+    _Out_writes_bytes_opt_(SystemInformationLength) PVOID SystemInformation,
+    _In_ ULONG SystemInformationLength,
+    _Out_opt_ PULONG ReturnLength
+);
+
+#define OB_SYSTEM_PROCESS_INFORMATION 5
+#define OB_LSASS_POOL_TAG 'aSLb'
+
+static PEPROCESS g_ObLsassProcess = NULL;
+
+static BOOLEAN ObImageNameIsLsassW(_In_ PCUNICODE_STRING Name)
 {
-    PACCESS_TOKEN token = PsReferencePrimaryToken(PsGetCurrentProcess());
+    static const WCHAR Want[] = L"lsass.exe";
+    const ULONG chars = (sizeof(Want) / sizeof(WCHAR)) - 1;
+
+    if (!Name || !Name->Buffer || Name->Length != chars * sizeof(WCHAR))
+        return FALSE;
+
+    for (ULONG i = 0; i < chars; i++) {
+        WCHAR c = Name->Buffer[i];
+        if (c >= L'A' && c <= L'Z')
+            c = (WCHAR)(c + (L'a' - L'A'));
+        if (c != Want[i])
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/* EPROCESS.ImageFileName is CHAR[15] and is not guaranteed NUL-terminated. */
+static BOOLEAN ObImageNameIsLsassA(_In_reads_(15) const CHAR* Name)
+{
+    static const CHAR Want[] = "lsass.exe";
+    const ULONG chars = (sizeof(Want) / sizeof(CHAR)) - 1;
+
+    for (ULONG i = 0; i < chars; i++) {
+        CHAR c = Name[i];
+        if (c >= 'A' && c <= 'Z')
+            c = (CHAR)(c + ('a' - 'A'));
+        if (c != Want[i])
+            return FALSE;
+    }
+    return Name[chars] == '\0';
+}
+
+static BOOLEAN ObProcessRunsAsLocalSystem(_In_ PEPROCESS Process)
+{
+    PACCESS_TOKEN token = PsReferencePrimaryToken(Process);
     if (!token)
         return FALSE;
 
-    BOOLEAN isService = FALSE;
+    BOOLEAN isSystem = FALSE;
     PTOKEN_USER user = NULL;
     if (NT_SUCCESS(SeQueryInformationToken(token, TokenUser, (PVOID*)&user)) && user) {
-        PSID sid = user->User.Sid;
-        isService = RtlEqualSid(sid, SeExports->SeLocalSystemSid) ||
-                    RtlEqualSid(sid, SeExports->SeLocalServiceSid) ||
-                    RtlEqualSid(sid, SeExports->SeNetworkServiceSid);
+        isSystem = RtlEqualSid(user->User.Sid, SeExports->SeLocalSystemSid);
         ExFreePool(user);
     }
     PsDereferencePrimaryToken(token);
-    return isService;
+    return isSystem;
+}
+
+/*
+ * PASSIVE_LEVEL only: it walks a multi-megabyte buffer. The held reference is
+ * what makes the compare unambiguous — a recycled PID cannot look like lsass,
+ * and if the real lsass goes away the pointer stops matching anything.
+ */
+static VOID ObAnchorLsassProcess(VOID)
+{
+    ULONG needed = 0;
+    NTSTATUS status = ZwQuerySystemInformation(OB_SYSTEM_PROCESS_INFORMATION, NULL, 0, &needed);
+    if (status != STATUS_INFO_LENGTH_MISMATCH || needed == 0 || needed > (64u << 20)) {
+        DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_WARNING_LEVEL,
+            "Peregrine: lsass anchor size 0x%08X needed=%lu\n", status, needed);
+        return;
+    }
+
+    PUCHAR buffer = (PUCHAR)ExAllocatePool2(POOL_FLAG_NON_PAGED, needed, OB_LSASS_POOL_TAG);
+    if (!buffer)
+        return;
+
+    HANDLE lsassPid = NULL;
+    status = ZwQuerySystemInformation(OB_SYSTEM_PROCESS_INFORMATION, buffer, needed, NULL);
+    if (NT_SUCCESS(status)) {
+        ULONG offset = 0;
+        while (offset + sizeof(OB_SYS_PROC_ENTRY) <= needed) {
+            POB_SYS_PROC_ENTRY entry = (POB_SYS_PROC_ENTRY)(buffer + offset);
+            if (ObImageNameIsLsassW(&entry->ImageName)) {
+                lsassPid = entry->UniqueProcessId;
+                break;
+            }
+            if (entry->NextEntryOffset == 0)
+                break;
+            offset += entry->NextEntryOffset;
+        }
+    } else {
+        DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_WARNING_LEVEL,
+            "Peregrine: lsass anchor query 0x%08X\n", status);
+    }
+    ExFreePoolWithTag(buffer, OB_LSASS_POOL_TAG);
+
+    if (lsassPid == NULL) {
+        DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_WARNING_LEVEL,
+            "Peregrine: lsass not found, exemption falls back to LocalSystem+name\n");
+        return;
+    }
+
+    PEPROCESS proc = NULL;
+    if (!NT_SUCCESS(PsLookupProcessByProcessId(lsassPid, &proc)) || !proc)
+        return;
+
+    if (!ObProcessRunsAsLocalSystem(proc)) {
+        ObDereferenceObject(proc);
+        DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_WARNING_LEVEL,
+            "Peregrine: pid %lu is named lsass but is not LocalSystem, not anchored\n",
+            (ULONG)(ULONG_PTR)lsassPid);
+        return;
+    }
+
+    g_ObLsassProcess = proc;
+}
+
+/*
+ * Exempt = the anchored lsass. If the anchor was never resolved, fall back to
+ * LocalSystem + the image base name so a lookup miss cannot break login; that
+ * fallback is the only place a caller-chosen value takes part in the decision,
+ * and it still needs a LocalSystem token.
+ */
+static BOOLEAN ObCallerIsExempt(VOID)
+{
+    PEPROCESS caller = PsGetCurrentProcess();
+
+    if (g_ObLsassProcess)
+        return caller == g_ObLsassProcess;
+
+    if (!ObProcessRunsAsLocalSystem(caller))
+        return FALSE;
+
+    return ObImageNameIsLsassA(PsGetProcessImageFileName(caller));
 }
 
 /* ------------------------------------------------------------------ */
@@ -353,8 +495,8 @@ static OB_PREOP_CALLBACK_STATUS ObPreOperation(
     /* 7b. Enforce: remove the dangerous bits from the handle being granted.
            The report below keeps the original requested mask so the GUI shows
            what the caller asked for; effective_access shows what it got.
-           OS services keep their access (see ObCallerIsService). */
-    const BOOLEAN enforce = !ObCallerIsService();
+           The anchored lsass keeps its access (see ObCallerIsExempt). */
+    const BOOLEAN enforce = !ObCallerIsExempt();
     const ACCESS_MASK effective = enforce ? (desiredAccess & ~dangerousMask) : desiredAccess;
     if (enforce) {
         if (OperationInformation->Operation == OB_OPERATION_HANDLE_CREATE)
@@ -383,8 +525,9 @@ static OB_PREOP_CALLBACK_STATUS ObPreOperation(
 
     if (decision.Report) {
         /* Image name of the caller (EPROCESS.ImageFileName, at most 15 chars).
-           Informational only: the name is caller-controlled and never used
-           for a decision. Captured here because the process may be gone by
+           Reported for every event and used for a decision only in the
+           no-anchor fallback of ObCallerIsExempt, where it is paired with a
+           LocalSystem token. Captured here because the process may be gone by
            the time the GUI could look the PID up. */
         CHAR callerName[40];
         if (!JsonEscapeString(callerName, sizeof(callerName),
@@ -424,6 +567,11 @@ VOID unregisterRegistration(void) {
         ObUnRegisterCallbacks(g_ObRegistration);
         g_ObRegistration = NULL;
     }
+    if (g_ObLsassProcess != NULL) {
+        /* Order matters: no callback runs once ObUnRegisterCallbacks returns. */
+        ObDereferenceObject(g_ObLsassProcess);
+        g_ObLsassProcess = NULL;
+    }
 }
 
 NTSTATUS createRegistration(void) {
@@ -453,6 +601,13 @@ NTSTATUS createRegistration(void) {
     if (!NT_SUCCESS(status)) {
         DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL,
             "ObRegisterCallbacks failed 0x%08X\n", status);
+        return status;
     }
+
+    /* Anchor lsass only once the callbacks are live, so the held reference always has a
+       matching release in unregisterRegistration (DriverEntry's later failure paths call it
+       too). PASSIVE_LEVEL here: DriverEntry is the only caller. The walk opens processes, so
+       it runs with the PROTECTED set empty - nothing of ours fires during it. */
+    ObAnchorLsassProcess();
     return status;
 }

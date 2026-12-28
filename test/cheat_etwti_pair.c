@@ -110,10 +110,20 @@ static void RemoteOps(HANDLE proc, DWORD pid, DWORD tid)
 
 int main(int argc, char **argv)
 {
-    if (argc < 2) { printf("usage: cheat_etwti_pair <target-pid> [hold-ms] [target-tid]\n"); return 1; }
+    if (argc < 2) { printf("usage: cheat_etwti_pair <target-pid> [hold-ms] [target-tid] [out-file]\n"); return 1; }
     DWORD pid = (DWORD)strtoul(argv[1], NULL, 10);
     DWORD hold = (argc > 2) ? (DWORD)strtoul(argv[2], NULL, 10) : 12000;
     DWORD tid = (argc > 3) ? (DWORD)strtoul(argv[3], NULL, 10) : 0;
+
+    /* argv[4] is for the service leg: a process the SCM starts has no console, and cmd's redirection
+     * inside a service bat drops the child's output (proved at 10:09 - the file kept only the echo
+     * line). The tool opening its own file works from any station. */
+    if (argc > 4 && argv[4][0]) {
+        if (!freopen(argv[4], "w", stdout)) {
+            printf("[PAIR] freopen FAILED for %s err=%lu\n", argv[4], GetLastError());
+        }
+        setvbuf(stdout, NULL, _IONBF, 0);
+    }
 
     /* The hold is the window the driver-side stamp needs: the script clicks PPL for this pid and
      * for the target while we are still asleep. */

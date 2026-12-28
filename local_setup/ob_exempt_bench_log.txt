@@ -1,0 +1,100 @@
+﻿
+start 10:19:58 gui=25668 hold=12000
+DRIVER installed 56200B 4237572B3F24 mtime=12-28 10:16:00
+DRIVER built 54784B 5591050ABE49 mtime=12-28 10:06:43
+NOTE the LOADED image is the one installed when the service started. installed != built means this run measures the OLD whole-SID-class exemption.
+CLICK PPL
+pf-stamp matched=1 after 1s :: 10:20:05 [PPL] set PID 26232
+preflight while stamped: REFUSED: Exception calling "Kill" with "0" argument(s): "Access is denied" (killed = the stamp is not enforcing) [stamp row seen=1]
+CLICK PPL off
+pf-clear matched=1 after 1s :: 10:20:06 [PPL] cleared PID 26232
+preflight after clear: killed
+preflight OK - cmd 19 works, stamps enforce, the UI row sink works
+CLICK Clear
+pre-clear matched=2 after 0s :: 10:20:08 cleared all PIDs
+TOOL game.exe pid=4832 args='' tag=bm-plain-game
+bm-plain target=4832 tid=21992 protected=True pplTarget=False pplCaller=False systemCaller=False
+CLICK Add
+protect- matched=1 after 1s :: 10:20:15 added PID 4832
+TOOL(detached) cheat_etwti_pair pid=17204 args='4832 12000 21992' tag=bm-plain-tool
+bm-plain toolExited=True protectedRow=1 openProcReturned=10 openProcErr=0 OPS_BLOCKED=True (VirtualAllocEx denied) HA_PAIR_ROWS=1 HA_enforced=0 HA_ANY_ON_TARGET=8 (baseline 0) HA_ANY_ENFORCED=7 matcher caller=17204 target=4832
+  T| [PAIR] self=17204 target=4832 tid=21992 hold=12000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> FAILED
+  T| err=5
+  T| [PAIR] done
+  HA| 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [TERMINATE] [enforced: granted no dangerous bits]
+  HA| 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+  HA| 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [CREATE_THREAD] [enforced: granted no dangerous bits]
+  HA| 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [VM_OPERATION] [enforced: granted no dangerous bits]
+  HA| 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [VM_READ] [enforced: granted no dangerous bits]
+  HA| 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [VM_WRITE] [enforced: granted no dangerous bits]
+  HA| 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits] (+1 identical suppressed)
+  HA| 10:20:30 [Handle Access] PID 17204 -> PID=4832 (process): 1 repeated opens were rate-limited
+CLICK Remove
+unprotect- matched=1 after 1s :: 10:20:32 removed PID 4832
+TOOL game.exe pid=20776 args='' tag=bm-sys-game
+bm-sys target=20776 tid=1592 protected=True pplTarget=False pplCaller=False systemCaller=True
+CLICK Add
+protect- matched=1 after 1s :: 10:20:39 added PID 20776
+SC create: [SC] CreateService SUCCESS
+SC start dispatched for PeregrineObBench
+TOOL(system-service) cheat_etwti_pair pid=24556 args='20776 12000 1592' tag=bm-sys-tool
+SYSTEM caller identity session=0 owner=unknown parent=cmd.exe:15432 started=12/28/2026 10:20:40
+bm-sys toolExited=True protectedRow=1 openProcReturned=10 openProcErr=0 OPS_BLOCKED=True (VirtualAllocEx denied) HA_PAIR_ROWS=1 HA_enforced=0 HA_ANY_ON_TARGET=8 (baseline 0) HA_ANY_ENFORCED=7 matcher caller=24556 target=20776
+  T| [PAIR] self=24556 target=20776 tid=1592 hold=12000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> FAILED
+  T| err=5
+  T| [PAIR] done
+  HA| 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [TERMINATE] [enforced: granted no dangerous bits]
+  HA| 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+  HA| 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [CREATE_THREAD] [enforced: granted no dangerous bits]
+  HA| 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [VM_OPERATION] [enforced: granted no dangerous bits]
+  HA| 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [VM_READ] [enforced: granted no dangerous bits]
+  HA| 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [VM_WRITE] [enforced: granted no dangerous bits]
+  HA| 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits] (+1 identical suppressed)
+  HA| 10:20:54 [Handle Access] PID 24556 -> PID=20776 (process): 1 repeated opens were rate-limited
+CLICK Remove
+unprotect- matched=1 after 1s :: 10:20:57 removed PID 20776
+CLICK Add
+protect- matched=1 after 1s :: 10:20:59 added PID 16352
+bm-tls caller=16352 protectedRow=1 (8 s window before the SSPI calls)
+  TLS| HTTPS-SSPI OK status=200
+  TLS| NTLM-LOOPBACK FAIL WebException
+  TLS| LOGONUSER FAIL This command cannot be run due to the error: The user name or password is incorrect.
+  TLS| DONE 10:21:34
+bm-tls rows_on_caller=1 lsass_rows=0 lsass_enforced=0
+  HA| 10:16:50 [Driver] kernel component online 10:16:51 connected (GUI PID 25668 trusted) | game-x64: C:\Peregrine\PeregrineGame_x64.dll | game-x86: C:\Peregrine\PeregrineGame_x86.dll | sensor-x64: C:\Peregrine\PeregrineSensor_x64.dll | sensor-x86: C:\Peregrine\PeregrineSensor_x86.dll 10:16:55 cleared all PIDs 10:20:05 [PPL] set PID 26232 10:20:06 [PPL] cleared PID 26232 10:20:08 cleared all PIDs 10:20:15 added PID 4832 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [TERMINATE] [enforced: granted no dangerous bits] 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits] 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [CREATE_THREAD] [enforced: granted no dangerous bits] 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [VM_OPERATION] [enforced: granted no dangerous bits] 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [VM_READ] [enforced: granted no dangerous bits] 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [VM_WRITE] [enforced: granted no dangerous bits] 10:20:27 [Handle Access] cheat_etwti_pa (PID 17204) -> PID=4832 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits] (+1 identical suppressed) 10:20:30 [Handle Access] PID 17204 -> PID=4832 (process): 1 repeated opens were rate-limited 10:20:32 removed PID 4832 10:20:39 added PID 20776 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [TERMINATE] [enforced: granted no dangerous bits] 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits] 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [CREATE_THREAD] [enforced: granted no dangerous bits] 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [VM_OPERATION] [enforced: granted no dangerous bits] 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [VM_READ] [enforced: granted no dangerous bits] 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [VM_WRITE] [enforced: granted no dangerous bits] 10:20:52 [Handle Access] cheat_etwti_pa (PID 24556) -> PID=20776 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits] (+1 identical suppressed) 10:20:54 [Handle Access] PID 24556 -> PID=20776 (process): 1 repeated opens were rate-limited 10:20:57 removed PID 20776 10:20:59 added PID 16352 10:21:06 [Auto Module] TAMPER PID=16352 C:\Windows\SYSTEM32\ntdll.dll mem=f356e79d disk=d7ff02df 10:21:06 [Auto Module] TAMPER PID=16352 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\clr.dll mem=6de3f1ca disk=0c2f8861 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\IPHLPAPI.DLL 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\dnsapi.dll 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\dsparse.dll 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\nsi.dll 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\rasapi32.dll 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\rtutils.dll 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\rasman.dll 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\mswsock.dll 10:21:06 [Thread] create PID=16352 TID=13476 start=0x00007FFA2B9D4D20 10:21:06 [Handle Access] svchost.exe (PID 15080) -> PID=16352 op=create [DUP_HANDLE] [enforced: granted no dangerous bits] 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\winhttp.dll 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\dhcpcsvc6.dll 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\dhcpcsvc.dll 10:21:06 [Thread] create PID=16352 TID=22556 start=0x00007FFA2D0563A0 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\rasadhlp.dll 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\FWPUCLNT.DLL 10:21:06 [Thread] create PID=16352 TID=18200 start=0x00007FFA2D289740 10:21:06 [Thread] create PID=16352 TID=8248 start=0x00007FFA549C6A70 10:21:06 [Thread] create PID=16352 TID=21708 start=0x00007FFA2CFCF2F0 10:21:06 [Thread] create PID=16352 TID=19116 start=0x00007FFA2D0563A0 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\schannel.dll 10:21:06 [Thread] create PID=16352 TID=27524 start=0x00007FFA2D0563A0 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\ncrypt.dll 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\ntasn1.dll 10:21:06 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\System32\ncryptsslp.dll 10:21:06 [VAD] SUSPICIOUS PID=16352 0x1FA4D740000 size=8192 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x1FA65CC0000 size=32768 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x1FA66090000 size=8192 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x1FA66360000 size=749568 EXECUTE_READWRITE PRIVATE [PE HEADER] [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FF449AF0000 size=4096 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FF449B00000 size=4096 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FF449B10000 size=4096 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FF9CD773000 size=4096 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FF9CD77D000 size=12288 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FF9CD82C000 size=12288 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FF9CD830000 size=32768 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FF9CD856000 size=69632 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FF9CD890000 size=28672 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FF9CD930000 size=4096 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FF9CD940000 size=28672 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FF9CD970000 size=8192 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD] SUSPICIOUS PID=16352 0x7FFA58510000 size=4096 EXECUTE_READWRITE PRIVATE [RWX] 10:21:06 [VAD Scan] PID=16352: 17 suspicious region(s) found in 1847 regions 10:21:08 [Thread] create PID=16352 TID=18244 start=0x00007FFA2CFCF2F0 10:21:09 [Image Load] PID=16352 \Device\HarddiskVolume3\Windows\Microsoft.NET\Framework64\v4.0.30319\diasymreader.dll 10:21:09 [Handle Access] svchost.exe (PID 15412) -> PID=16352 op=create [DUP_HANDLE] [enforced: granted no dangerous bits] 10:21:34 [Thread] create PID=16352 TID=22112 start=0x00007FFA2D0563A0 10:21:34 [Thread] create PID=16352 TID=16696 start=0x00007FFA2CFCF2F0 10:21:34 [Thread] create PID=16352 TID=15628 start=0x00007FFA2D0563A0
+CLICK Remove
+unprotect- matched=0 after 20s :: NOTHING (rows in panel=1)
+bm-tls cleanup kill: gone
+target 4832 -> killed
+target 20776 -> killed
+CLICK Clear
+final-clear matched=2 after 0s :: 10:20:08 cleared all PIDs
+game.exe left after cleanup: 
+service state after cleanup: [SC] EnumQueryServicesStatus:OpenService FAILED 1060:
+VERDICT plain: rows=1 enforced=0/7 opens=10/10 opsBlocked=True | sys: rows=1 enforced=0/7 opens=10/10 opsBlocked=True | tls: rows=1 lsass=0 lsassEnforced=0
+ANSWER: NARROWED EXEMPTION CONFIRMED - a LocalSystem service caller is stripped like the plain control ([enforced] rows
+// FILL lsass exemption: no [Handle Access] row named lsass for a protected caller doing Schannel/SSPI/LogonUser. To settle it, log into the real game with the target protected and look for "[Handle Access] lsass ... -> PID=<game>" WITHOUT an [enforced] note; the HTTPS result lines above show whether login-class traffic survived the strip.
