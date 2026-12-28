@@ -1,0 +1,85 @@
+﻿
+start 09:41:02 gui=26424 hold=12000
+CLICK PPL
+pf-stamp matched=1 after 1s :: 09:41:09 [PPL] set PID 20944
+preflight while stamped: REFUSED: Exception calling "Kill" with "0" argument(s): "Access is denied" (killed = the stamp is not enforcing) [stamp row seen=1]
+CLICK PPL off
+pf-clear matched=1 after 1s :: 09:41:10 [PPL] cleared PID 20944
+preflight after clear: killed
+preflight OK - cmd 19 works, stamps enforce, the UI row sink works
+CLICK Clear
+pre-clear matched=3 after 0s :: 09:37:27 cleared all PIDs
+TOOL game.exe pid=18544 args='' tag=strip-CN-game
+strip-CN dummy=18544 tid=9380 protected=True pplTarget=False pplCaller=False
+CLICK Add
+protect- matched=1 after 1s :: 09:41:19 added PID 18544
+TOOL cheat_etwti_pair.exe pid=27256 args='18544 12000 9380' tag=strip-CN-tool
+strip-CN toolExited=True protectedRow=1 openProcReturned=10 openProcErr=0 OPS_BLOCKED=True (VirtualAllocEx denied) HA_PAIR_ROWS=1 HA_enforced=0 HA_ANY_ON_TARGET=8 (baseline 0) HA_ANY_ENFORCED=7 matcher caller=27256 target=18544
+  T| [PAIR] self=27256 target=18544 tid=9380 hold=12000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> FAILED
+  T| err=5
+  T| [PAIR] done
+  HA| 09:41:32 [Handle Access] cheat_etwti_pa (PID 27256) -> PID=18544 op=create [TERMINATE] [enforced: granted no dangerous bits]
+  HA| 09:41:32 [Handle Access] cheat_etwti_pa (PID 27256) -> PID=18544 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+  HA| 09:41:32 [Handle Access] cheat_etwti_pa (PID 27256) -> PID=18544 op=create [CREATE_THREAD] [enforced: granted no dangerous bits]
+  HA| 09:41:32 [Handle Access] cheat_etwti_pa (PID 27256) -> PID=18544 op=create [VM_OPERATION] [enforced: granted no dangerous bits]
+  HA| 09:41:32 [Handle Access] cheat_etwti_pa (PID 27256) -> PID=18544 op=create [VM_READ] [enforced: granted no dangerous bits]
+  HA| 09:41:32 [Handle Access] cheat_etwti_pa (PID 27256) -> PID=18544 op=create [VM_WRITE] [enforced: granted no dangerous bits]
+  HA| 09:41:32 [Handle Access] cheat_etwti_pa (PID 27256) -> PID=18544 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits] (+1 identical suppressed)
+  HA| 09:41:35 [Handle Access] PID 27256 -> PID=18544 (process): 1 repeated opens were rate-limited
+TOOL game.exe pid=17812 args='' tag=strip-PN-game
+strip-PN dummy=17812 tid=26568 protected=True pplTarget=False pplCaller=True
+CLICK Add
+protect- matched=1 after 1s :: 09:41:45 added PID 17812
+TOOL cheat_etwti_pair.exe pid=27132 args='17812 12000 26568' tag=strip-PN-tool
+CLICK PPL
+strip-PN-stampC matched=1 after 1s :: 09:41:47 [PPL] set PID 27132
+strip-PN caller alive after stamp=True
+strip-PN caller guard while stamped: killed [stamp row seen=1]
+strip-PN toolExited=True protectedRow=1 openProcReturned=0 openProcErr=0 OPS_BLOCKED=False (VirtualAllocEx not-reached) HA_PAIR_ROWS=0 HA_enforced=0 HA_ANY_ON_TARGET=0 (baseline 0) HA_ANY_ENFORCED=0 matcher caller=27132 target=17812
+  T| [PAIR] self=27132 target=17812 tid=26568 hold=12000
+TOOL game.exe pid=22760 args='' tag=strip-PP-game
+strip-PP dummy=22760 tid=6392 protected=True pplTarget=True pplCaller=True
+CLICK Add
+protect- matched=1 after 1s :: 09:43:09 added PID 22760
+CLICK PPL
+strip-PP-stampT matched=1 after 1s :: 09:43:11 [PPL] set PID 22760
+strip-PP target alive after stamp=True
+TOOL cheat_etwti_pair.exe pid=18740 args='22760 12000 6392' tag=strip-PP-tool
+CLICK PPL
+strip-PP-stampC matched=1 after 0s :: 09:43:13 [PPL] set PID 18740
+strip-PP caller alive after stamp=True
+strip-PP caller guard while stamped: killed [stamp row seen=1]
+strip-PP toolExited=True protectedRow=1 openProcReturned=0 openProcErr=0 OPS_BLOCKED=False (VirtualAllocEx not-reached) HA_PAIR_ROWS=0 HA_enforced=0 HA_ANY_ON_TARGET=0 (baseline 0) HA_ANY_ENFORCED=0 matcher caller=18740 target=22760
+  T| [PAIR] self=18740 target=22760 tid=6392 hold=12000
+CLICK Remove
+unprotect- matched=1 after 1s :: 09:44:28 removed PID 18544
+CLICK Remove
+unprotect- matched=1 after 1s :: 09:44:30 removed PID 17812
+CLICK PPL off
+clearC-27132 matched=0 after 25s :: NOTHING (rows in panel=1)
+CLICK Remove
+unprotect- matched=1 after 1s :: 09:44:57 removed PID 22760
+CLICK PPL off
+clearT-22760 matched=1 after 1s :: 09:44:58 [PPL] cleared PID 22760
+CLICK PPL off
+clearC-18740 matched=0 after 26s :: NOTHING (rows in panel=1)
+18544 dummy -> killed
+17812 dummy -> killed
+22760 dummy -> killed
+CLICK Clear
+final-clear matched=4 after 0s :: 09:41:13 cleared all PIDs
+game.exe left after cleanup: 
+VERDICT CN(control,plain) rows=1 enforced=0 openProcReturned=10/10 opsBlocked=True | PN(PPL caller,target unstamped) rows=0 enforced=0 openProcReturned=0/10 opsBlocked=False callerReallyPpl=False | PP(PPL caller,PPL target) rows=0 enforced=0 openProcReturned=0/10 opsBlocked=False callerReallyPpl=False
+ANSWER: inconclusive - the PPL caller was killable by this harness while stamped, so the stamp never landed on the tool process and that leg measured a plain caller. Nothing can be concluded about protected callers until the caller guard refuses.

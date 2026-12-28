@@ -1,0 +1,93 @@
+﻿
+start 09:28:26 gui=26424 hold=15000
+CLICK PPL
+pf stamp rows naming 24520=0
+preflight while stamped: REFUSED: Exception calling "Kill" with "0" argument(s): "Access is denied" (killed = the stamp is not enforcing)
+CLICK PPL off
+preflight after clear: killed
+preflight OK - cmd 19 works, stamps are reversible and enforcing
+TOOL game.exe pid=27484 args='' tag=strip-PP-game
+strip-PP dummy=27484 tid=23304 stampTarget=True stampTool=True
+CLICK PPL
+strip-PP-stampT stamp rows naming 27484=0
+strip-PP target alive after stamp=True
+TOOL cheat_etwti_pair.exe pid=9176 args='27484 15000 23304' tag=strip-PP-tool
+CLICK PPL
+strip-PP-stampC stamp rows naming 9176=0
+strip-PP caller alive after stamp=True
+strip-PP toolExited=True opensOK=10 opensRefused=0 HA_ROWS=0 HA_with_enforced=0 matcher caller=9176 target=27484
+  T| [PAIR] self=9176 target=27484 tid=23304 hold=15000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> OK
+  T| [PAIR] WriteProcessMemory -> OK (6 bytes)
+  T| [PAIR] ReadProcessMemory -> OK (8 bytes)
+  T| [PAIR] VirtualProtectEx RWX->RX -> OK (old=0x40)
+  T| [PAIR] SuspendThread -> 0 (0xFFFFFFFF == failed)
+  T| [PAIR] GetThreadContext -> rip=0x7ffa58680ec4
+  T| [PAIR] SetThreadContext -> OK
+  T| [PAIR] done
+TOOL game.exe pid=19640 args='' tag=strip-EP-game
+strip-EP dummy=19640 tid=19740 stampTarget=True stampTool=False
+CLICK PPL
+strip-EP-stampT stamp rows naming 19640=0
+strip-EP target alive after stamp=True
+TOOL cheat_etwti_pair.exe pid=26536 args='19640 15000 19740' tag=strip-EP-tool
+strip-EP toolExited=True opensOK=2 opensRefused=8 HA_ROWS=0 HA_with_enforced=0 matcher caller=26536 target=19640
+  T| [PAIR] self=26536 target=19640 tid=19740 hold=15000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> err=5
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> err=5
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> err=5
+  T| [PAIR] open VM_OPERATION                 -> err=5
+  T| [PAIR] open VM_READ                      -> err=5
+  T| [PAIR] open VM_WRITE                     -> err=5
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> err=5
+  T| [PAIR] open ALL_ACCESS                   -> err=5
+  T| [PAIR] NO VM HANDLE err=5 - remote ops skipped
+  T| [PAIR] done
+TOOL game.exe pid=26660 args='' tag=strip-NN-game
+strip-NN dummy=26660 tid=21368 stampTarget=False stampTool=False
+TOOL cheat_etwti_pair.exe pid=7964 args='26660 15000 21368' tag=strip-NN-tool
+strip-NN toolExited=True opensOK=10 opensRefused=0 HA_ROWS=0 HA_with_enforced=0 matcher caller=7964 target=26660
+  T| [PAIR] self=7964 target=26660 tid=21368 hold=15000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> OK
+  T| [PAIR] WriteProcessMemory -> OK (6 bytes)
+  T| [PAIR] ReadProcessMemory -> OK (8 bytes)
+  T| [PAIR] VirtualProtectEx RWX->RX -> OK (old=0x40)
+  T| [PAIR] SuspendThread -> 0 (0xFFFFFFFF == failed)
+  T| [PAIR] GetThreadContext -> rip=0x7ffa58681444
+  T| [PAIR] SetThreadContext -> OK
+  T| [PAIR] done
+CLICK PPL off
+CLICK PPL off
+CLICK PPL off
+CLICK PPL off
+27484 dummy -> killed
+19640 dummy -> killed
+26660 dummy -> killed
+game.exe left after cleanup: 
+VERDICT PP rows=0 enforced=0 opensOK=10/10 | EP rows=0 enforced=0 opensOK=2/10 | NN rows=0
+ANSWER: inconclusive - even the plain-caller pass produced no [Handle Access] rows, so the row sink (GUI log panel / rate limit / trust exemption) is not proving anything here. Check that the GUI holds TRUSTED and that the driver is the instrumented build.

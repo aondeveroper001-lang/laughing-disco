@@ -208,3 +208,16 @@ VERDICT P pair rows=2 opens=10 | E target-only rows=0 opens=2 | C plain rows=2 o
 ANSWER: no. A reachable PPL-stamped target emits exactly what an unstamped one does (P rows=2 opens=10 == C rows=2 opens=10). The stamp is invisible to the TI lane; what decides whether records exist at all is reachability, which the ObCallback handle strip already owns (E: 2 of 10 opens, 0 rows).
 NOTE: the pair leg also shows the cost - a PPL caller keeps 10/10 opens on a stamped target, so the stamp does not stop a cheat that can reach PPL, it only fails to hide it.
 pair leg done
+CORRECTION 09:48 (ppl_strip_probe.ps1 v4, ppl_strip_probe_log.txt): the two clauses above that credit the
+ObCallback handle strip are wrong about the layer. In this run no leg target was ever added to the PROTECTED
+pid set, and obCallback.c step 3 returns OB_PREOP_SUCCESS unless StateIsPidProtected(targetPid), so the strip
+was out of scope for every leg - that is why zero [Handle Access] rows named these pairs. Therefore:
+- leg E "2 of 10 opens" = the KERNEL PPL gate (err=5 at open time: Antimalware-PPL target vs a plain caller),
+  not the strip. The stamp does stop a plain cheat on its own.
+- leg P "10 of 10 opens" = the pairing table allowing PPL->PPL, with the strip absent by construction. It was
+  never evidence about enforcement.
+The item 8 answer stands unchanged (a PPL stamp gives the TI lane nothing: P rows == C rows).
+Separate measurement, same probe with the target listed (Add) and the caller stamp verified from a non-parent:
+a verified PPL caller gets 10/10 handles back and then VirtualAllocEx err=5, with [Handle Access] rows marked
+[enforced: granted no dangerous bits] - the strip does bite a PPL caller. OpenProcess returning is not the
+denial signal for a handle strip.

@@ -1,0 +1,106 @@
+﻿
+start 09:35:04 gui=26424 hold=12000
+CLICK PPL
+pf-stamp matched=1 after 1s :: 09:35:10 [PPL] set PID 10276
+preflight while stamped: REFUSED: Exception calling "Kill" with "0" argument(s): "Access is denied" (killed = the stamp is not enforcing) [stamp row seen=1]
+CLICK PPL off
+pf-clear matched=1 after 1s :: 09:35:12 [PPL] cleared PID 10276
+preflight after clear: killed
+preflight OK - cmd 19 works, stamps enforce, the UI row sink works
+CLICK Clear
+pre-clear matched=1 after 0s :: 08:43:27 cleared all PIDs
+TOOL game.exe pid=8268 args='' tag=strip-CN-game
+strip-CN dummy=8268 tid=6892 protected=True pplTarget=False pplCaller=False
+CLICK Add
+protect- matched=1 after 1s :: 09:35:21 added PID 8268
+TOOL cheat_etwti_pair.exe pid=26660 args='8268 12000 6892' tag=strip-CN-tool
+strip-CN toolExited=True protectedRow=1 opensOK=10 opensRefused=0 HA_PAIR_ROWS=1 HA_enforced=0 HA_ANY_ON_TARGET=8 (baseline 0) matcher caller=26660 target=8268
+  T| [PAIR] self=26660 target=8268 tid=6892 hold=12000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> FAILED
+  T| err=5
+  T| [PAIR] done
+  HA| 09:35:36 [Handle Access] PID 26660 -> PID=8268 (process): 1 repeated opens were rate-limited
+TOOL game.exe pid=19384 args='' tag=strip-PN-game
+strip-PN dummy=19384 tid=2404 protected=True pplTarget=False pplCaller=True
+CLICK Add
+protect- matched=1 after 1s :: 09:35:46 added PID 19384
+TOOL cheat_etwti_pair.exe pid=27180 args='19384 12000 2404' tag=strip-PN-tool
+CLICK PPL
+strip-PN-stampC matched=1 after 1s :: 09:35:48 [PPL] set PID 27180
+strip-PN caller alive after stamp=True
+strip-PN toolExited=True protectedRow=1 opensOK=10 opensRefused=0 HA_PAIR_ROWS=1 HA_enforced=0 HA_ANY_ON_TARGET=8 (baseline 0) matcher caller=27180 target=19384
+  T| [PAIR] self=27180 target=19384 tid=2404 hold=12000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> FAILED
+  T| err=5
+  T| [PAIR] done
+  HA| 09:36:01 [Handle Access] PID 27180 -> PID=19384 (process): 1 repeated opens were rate-limited
+TOOL game.exe pid=24104 args='' tag=strip-PP-game
+strip-PP dummy=24104 tid=24660 protected=True pplTarget=True pplCaller=True
+CLICK Add
+protect- matched=1 after 1s :: 09:36:10 added PID 24104
+CLICK PPL
+strip-PP-stampT matched=1 after 1s :: 09:36:12 [PPL] set PID 24104
+strip-PP target alive after stamp=True
+TOOL cheat_etwti_pair.exe pid=23884 args='24104 12000 24660' tag=strip-PP-tool
+CLICK PPL
+strip-PP-stampC matched=1 after 1s :: 09:36:14 [PPL] set PID 23884
+strip-PP caller alive after stamp=True
+strip-PP toolExited=True protectedRow=1 opensOK=10 opensRefused=0 HA_PAIR_ROWS=1 HA_enforced=0 HA_ANY_ON_TARGET=8 (baseline 0) matcher caller=23884 target=24104
+  T| [PAIR] self=23884 target=24104 tid=24660 hold=12000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> FAILED
+  T| err=5
+  T| [PAIR] done
+  HA| 09:36:27 [Handle Access] PID 23884 -> PID=24104 (process): 1 repeated opens were rate-limited
+CLICK Remove
+unprotect- matched=1 after 1s :: 09:36:30 removed PID 8268
+CLICK Remove
+unprotect- matched=1 after 1s :: 09:36:32 removed PID 19384
+CLICK PPL off
+clearC-27180 matched=0 after 25s :: NOTHING (rows in panel=1)
+CLICK Remove
+unprotect- matched=1 after 0s :: 09:36:59 removed PID 24104
+CLICK PPL off
+clearT-24104 matched=1 after 1s :: 09:36:59 [PPL] cleared PID 24104
+CLICK PPL off
+clearC-23884 matched=0 after 25s :: NOTHING (rows in panel=1)
+8268 dummy -> killed
+19384 dummy -> killed
+24104 dummy -> killed
+CLICK Clear
+final-clear matched=2 after 0s :: 09:35:14 cleared all PIDs
+game.exe left after cleanup: 
+VERDICT CN(control,plain) rows=1 enforced=0 opens=10/10 | PN(PPL caller,no target PPL) rows=1 enforced=0 opens=10/10 | PP(PPL caller,PPL target) rows=1 enforced=0 opens=10/10
+ANSWER: (B) the callback runs and reports the PPL caller (1 rows, 0 marked enforced) yet 10 of 10 opens still came back with the right - the protected-open path grants the requested mask after the pre-op callback has edited it. Detection holds, enforcement does not; enforcement over PPL callers needs the stamp class itself (the kernel pairing table), not the strip.
