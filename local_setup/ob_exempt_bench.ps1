@@ -32,7 +32,7 @@
 #
 # Log: local_setup/ob_exempt_bench_log.txt. Elevated, self-relaunching, UIA plumbing as in
 # ppl_strip_probe.ps1. The cmd 19 preflight is kept on purpose: an unreleasable stamp means a reboot.
-param([string]$ErrLog = 'C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\local_setup\gui_stderr.txt', [string]$GuiPid, [switch]$SkipTls, [switch]$SkipColl, [switch]$CollOnly)
+param([string]$ErrLog = 'C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\local_setup\gui_stderr.txt', [string]$GuiPid, [switch]$SkipTls, [switch]$SkipColl, [switch]$CollOnly, [switch]$TrustOnly)
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try {
@@ -57,6 +57,7 @@ if (-not $princ0.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator
     if ($SkipTls) { $fwd += '-SkipTls' }
     if ($SkipColl) { $fwd += '-SkipColl' }
     if ($CollOnly) { $fwd += '-CollOnly' }
+    if ($TrustOnly) { $fwd += '-TrustOnly' }
     try { if ($script:mtx) { [void]$script:mtx.ReleaseMutex() } } catch {}
     Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $fwd | Out-Null
     exit 0
@@ -223,6 +224,27 @@ function Wait-Match([string]$re, [int]$sec, [string]$label) {
     }
     W ($label + ' matched=' + $hit.Count + ' after ' + [int]((Get-Date) - $t0).TotalSeconds + 's' +
        $(if ($hit.Count) { ' :: ' + $hit[-1] } else { ' :: NOTHING (rows in panel=' + $rows.Count + ')' }))
+    return ,$hit
+}
+# The panel keeps rows from earlier legs, and Wait-Match happily matches a stale row that carries the same
+# text (two runs of the Modules lane both end with "Done. 4 modules checked"). Snapshot before the click and
+# only accept rows that were not there, so a leg can never read another leg's answer.
+function Snapshot-Rows {
+    $s = @{}
+    foreach ($r in (Read-Rows)) { $s[$r] = 1 }
+    return $s
+}
+function Wait-NewMatch([string]$re, [int]$sec, [string]$label, $before) {
+    if ($before -isnot [hashtable]) { $before = @{} }
+    $t0 = Get-Date
+    $hit = @()
+    while ((Get-Date) -lt $t0.AddSeconds($sec)) {
+        $rows = @(Read-Rows | Where-Object { $_ -match $re -and -not $before.ContainsKey($_) })
+        if ($rows.Count) { $hit = $rows; break }
+        Start-Sleep -Milliseconds 600
+    }
+    W ($label + ' new_matched=' + $hit.Count + ' after ' + [int]((Get-Date) - $t0).TotalSeconds + 's' +
+       $(if ($hit.Count) { ' :: ' + [string]$hit[-1] } else { ' :: NOTHING' }))
     return ,$hit
 }
 function Out-Text([string]$tag) {
@@ -428,19 +450,22 @@ function Run-Pass([string]$tag, [bool]$protectTarget, [bool]$stampTarget, [bool]
         $callerPplVerified = ($cg -like 'REFUSED*')
         W ($tag + ' caller guard while stamped: ' + $cg + ' [stamp row seen=' + $sc + ']')
     }
-    $base = @(Ha-Rows $tl.Id $dpid)
-    $baseRows = $base.targetAny.Count
+    # Every Ha-Rows call site must be bare-assigned: @(hashtable).emptyArrayProperty reads back as $null and
+    # @($null).Count is 1, so a zero-row caller reports as one row.
+    $base = Ha-Rows $tl.Id $dpid
+    $baseRows = @($base.targetAny).Count
     $deadline = (Get-Date).AddSeconds([int](($HOLD / 1000) + 60))
     $gone = $false
     $rows = @()
     while ((Get-Date) -lt $deadline) {
-        $rows = @(Ha-Rows $tl.Id $dpid).pair
+        $hb = Ha-Rows $tl.Id $dpid
+        $rows = @($hb.pair)
         try { if ($tl.HasExited) { $gone = $true } } catch { $gone = $true }
         if ($gone -and $rows.Count -ge 1) { break }
         Start-Sleep -Milliseconds 800
     }
     Start-Sleep -Seconds 2
-    $h = @(Ha-Rows $tl.Id $dpid)
+    $h = Ha-Rows $tl.Id $dpid
     $rows = @($h.pair)
     $anyTarget = @($h.targetAny)
     $tout = @(Out-Text ($tag + '-tool'))
@@ -467,12 +492,18 @@ function Run-Pass([string]$tag, [bool]$protectTarget, [bool]$stampTarget, [bool]
 # bits after the open). This leg asks what a LocalSystem service can still DO: query, enumerate modules,
 # read memory, attach, suspend, terminate. Two passes, same caller class, the protected set is the only
 # difference, so a capability that flips OK -> FAILED was lost to the strip and not to the toolchain.
-function Coll-Leg([bool]$protectTarget, [string]$tag) {
-    $gm = Start-Tool $GAME '' ($tag + '-game')
-    Start-Sleep -Seconds 6
+function Coll-Leg([bool]$protectTarget, [string]$tag, [int]$pid0 = 0) {
     $dpid = 0
-    foreach ($l in @(Out-Text ($tag + '-game'))) { if ($l -match '\[GAME\] PID = (\d+)') { $dpid = [int]$Matches[1] } }
-    if ($dpid -le 0) { $dpid = $gm.Id }
+    if ($pid0 -gt 0) {
+        # Trust-Leg hands in its own protected pid so the untrusted service caller and the TRUSTED GUI caller are
+        # measured against the same target, not two dummies that merely look alike.
+        $dpid = $pid0
+    } else {
+        $gm = Start-Tool $GAME '' ($tag + '-game')
+        Start-Sleep -Seconds 6
+        foreach ($l in @(Out-Text ($tag + '-game'))) { if ($l -match '\[GAME\] PID = (\d+)') { $dpid = [int]$Matches[1] } }
+        if ($dpid -le 0) { $dpid = $gm.Id }
+    }
     if ($dpid -le 0) { W ($tag + ' ABORT-LEG: no target pid'); return $null }
     $prot = 0
     if ($protectTarget) { $prot = Protect ([int]$dpid) }
@@ -498,7 +529,7 @@ function Coll-Leg([bool]$protectTarget, [string]$tag) {
     foreach ($l in $tout) {
         if ($l -match '^\[COLL\] (.+?) -> (OK|FAILED|OPENED_BUT[A-Z_]*|SKIPPED)') { $map[$Matches[1]] = $Matches[2] }
     }
-    $h = @(Ha-Rows $cpid ([int]$dpid))
+    $h = Ha-Rows $cpid ([int]$dpid)
     $anyTarget = @($h.targetAny)
     $enfAny = @($anyTarget | Where-Object { $_ -match 'enforced' }).Count
     $ok = @($map.Values | Where-Object { $_ -eq 'OK' }).Count
@@ -511,6 +542,109 @@ function Coll-Leg([bool]$protectTarget, [string]$tag) {
     if ($prot) { Unprotect ([int]$dpid) | Out-Null }
     return @{ pid = $dpid; map = $map; ok = $ok; bad = $bad; rows = $anyTarget.Count; enf = $enfAny;
               lines = $tout; prot = $prot }
+}
+
+# --- item 2b: is TRUSTED really the carve-out? -----------------------------------
+# StateTrustPid (AppState.c:114) hands one slot to the first claimant, and ObPreOperation returns at step 6 for
+# it, so the GUI should never show up as an enforced caller. Measure it through the GUI's own Modules lane on a
+# PROTECTED target: no [Handle Access] row for the GUI pid AND a non-zero module count is the carve-out working.
+# Enforced rows or "module check failed: ... err=5" means the scanner is blind on the process it defends.
+function Trust-Leg {
+    $tag = 'bm-trust'
+    $gm = Start-Tool $GAME '' ($tag + '-game')
+    Start-Sleep -Seconds 6
+    $dpid = 0
+    foreach ($l in @(Out-Text ($tag + '-game'))) { if ($l -match '\[GAME\] PID = (\d+)') { $dpid = [int]$Matches[1] } }
+    if ($dpid -le 0) { $dpid = $gm.Id }
+    if ($dpid -le 0) { W ($tag + ' ABORT-LEG: no target pid'); return $null }
+    $prot = Protect ([int]$dpid)
+    $un = Coll-Leg $false ($tag + '-untrusted') ([int]$dpid)
+    Set-PidEdit ([string]$dpid) | Out-Null
+    Invoke-Button 'Modules' | Out-Null
+    # Up to 8 MB is hashed per module, so this waits for the closing line rather than a fixed sleep.
+    # A snapshot diff is useless here: WebView2 hands the panel over as ONE Text node for a moment and
+    # Read-Rows cannot split every shape (a timestamp glued to its text with no space stays merged), so
+    # the merged row reads as "new" and every number scraped out of it is garbage - the 11:22 run printed
+    # modules_checked=9608 off a pid that had 4 modules. Anchor on this leg's pid-scoped marker row instead
+    # and count only the well-shaped rows AFTER it; poll so a transient blob resolves on the next read.
+    $marker = 'Checking modules for PID ' + [string]$dpid + '(?!\d)'
+    $close = 'Module Check\] Done\.|module check failed'
+    # Bare assignment: Read-Rows returns a List and @() around it yields ONE opaque element whose .Count is
+    # 1 and whose indexing hands the whole List back (the same defect that produced max_row_len=<40 ints>).
+    $rows = Read-Rows
+    $mi = -1
+    $rowCount = 0
+    $blob = $false
+    $maxLen = 0
+    $t0 = Get-Date
+    while ((Get-Date) -lt $t0.AddSeconds(150)) {
+        $rows = Read-Rows
+        $idx = -1
+        $n = 0
+        foreach ($r in $rows) {
+            $s = [string]$r
+            if ($s -match $marker) { $idx = $n }
+            $n++
+        }
+        $rowCount = $n
+        # Only the rows this leg reads matter, so a stale merged row from an earlier leg cannot block it.
+        $wide = $false
+        $tail = @()
+        $k = 0
+        foreach ($r in $rows) {
+            $s = [string]$r
+            if ($idx -ge 0 -and $k -ge $idx) {
+                if ($s.Length -gt 300) { $wide = $true }
+                if ($k -gt $idx) { $tail += $s }
+            }
+            $k++
+        }
+        if ($idx -ge 0 -and -not $wide) {
+            if (@($tail | Where-Object { $_ -match $close }).Count) { $mi = $idx; break }
+        }
+        elseif (@($rows | Where-Object { $_ -match $marker }).Count) { $blob = $true }
+        Start-Sleep -Milliseconds 700
+    }
+    $after = @()
+    $mine = @()
+    if ($mi -ge 0) {
+        $k = 0
+        foreach ($r in $rows) {
+            $s = [string]$r
+            if ($s.Length -gt $maxLen) { $maxLen = $s.Length }
+            if ($k -gt $mi) { $after += $s }
+            elseif ($k -eq $mi) { $mine += $s }
+            $k++
+        }
+        $mine = @($mine + @($after | Where-Object { $_ -match 'Module Check|module check failed' }))
+    }
+    $modRows = @($after | Where-Object { $_ -match 'matched=(true|false)' })
+    $anyT = @($after | Where-Object { $_ -match '\[Handle Access\]' -and $_ -match ('PID=' + $dpid + '(?!\d)') })
+    $guiRows = @($anyT | Where-Object { $_ -match (' PID ' + [string]$script:guiPid + '(?!\d)') })
+    $guiEnf = @($guiRows | Where-Object { $_ -match 'enforced' }).Count
+    $modCount = -1
+    $fail = ''
+    foreach ($l in $mine) {
+        if ($l -match 'Done\. (\d+) modules checked') { $modCount = [int]$Matches[1] }
+        if ($l -match 'module check failed') { $fail = $l }
+    }
+    W ($tag + ' target=' + $dpid + ' protectedRow=' + $prot + ' modules_checked=' + $modCount +
+       ' module_rows=' + $modRows.Count + ' fail=' + $(if ($fail) { 'YES' } else { 'no' }) +
+       ' gui_ha_rows=' + $guiRows.Count + ' gui_ha_enforced=' + $guiEnf +
+       ' marker_idx=' + $mi + '/' + $rowCount + ' max_row_len=' + $maxLen +
+       $(if ($mi -lt 0) { $(if ($blob) { ' BLOB-PANEL' } else { ' NO-MARKER' }) } else { '' }) +
+       ' | untrusted_same_pid ops_ok=' + $(if ($un) { [string]$un.ok + '/' + [string]$un.map.Count + ' enforced=' + [string]$un.enf } else { 'leg-failed' }))
+    foreach ($l in @($mine | Select-Object -Last 5)) { W ('  S| ' + $l) }
+    foreach ($l in @($modRows | Select-Object -First 6)) { W ('  M| ' + $l) }
+    foreach ($l in @($guiRows | Select-Object -First 8)) { W ('  P| ' + $l) }
+    if (-not $guiRows.Count) { W '  P| (no [Handle Access] row on this target names the GUI caller)' }
+    foreach ($l in @($anyT | Select-Object -First 14)) { W ('  HA| ' + $l) }
+    if ($mi -lt 0) {
+        foreach ($l in @($rows | Select-Object -Last 4)) { W ('  L| ' + $l) }
+    }
+    Unprotect ([int]$dpid) | Out-Null
+    return @{ pid = $dpid; modCount = $modCount; rows = $modRows.Count; fail = $fail; gui = $guiRows.Count;
+              guiEnf = $guiEnf; un = $un; blob = ($mi -lt 0) }
 }
 
 # --- lsass stays exempt: SSPI / Schannel triggers against a PROTECTED caller ----
@@ -596,12 +730,14 @@ if (-not $CollOnly) {
 # caller, so a flip in the protected pass is the strip and not a broken probe.
 $collC = $null
 $collP = $null
-if (-not $SkipColl) {
+$tr = $null
+if (-not $SkipColl -and -not $TrustOnly) {
     $collC = Coll-Leg $false 'bm-coll-ctrl'
     $collP = Coll-Leg $true 'bm-coll-prot'
 }
+if (-not $SkipColl -or $TrustOnly) { $tr = Trust-Leg }
 
-foreach ($p in @($bP, $bS, $collC, $collP)) {
+foreach ($p in @($bP, $bS, $collC, $collP, $tr)) {
     if ($p -and $p.dpid) { W ('target ' + [string]$p.dpid + ' -> ' + (Killable ([int]$p.dpid))) }
 }
 Set-PidEdit '0' | Out-Null
@@ -655,6 +791,29 @@ if ($collC -and $collP) {
         W ('ANSWER coll: CLEAN COLLATERAL - the strip removes control rights only (' + ($ctlLost -join ' ') +
            ') while every query / module / read path a SYSTEM monitor needs still works.')
     }
+}
+if ($tr) {
+    if ($tr.blob) {
+        W 'ANSWER trust: VOID - the panel never came back in a splittable shape (no clean "Checking modules for PID" row, or a merged row over 300 chars), so nothing scraped from it is trustworthy. Read the L| lines above; re-run the leg with the GUI window in the foreground.'
+    } elseif ($tr.fail) {
+        W ('ANSWER trust: BUG - the strip blinds the scanner on the process it defends: ' + $tr.fail + '. The GUI holds no carve-out for VM_READ, so its own module/patch/sigscan lanes go blind once a pid is protected.')
+    } elseif ($tr.guiEnf -gt 0) {
+        W 'ANSWER trust: BUG - the GUI itself has [enforced] rows on a protected target, so step 6 is not skipping it (check whether a second instance claimed the trust slot first). Read the HA| lines above.'
+    } elseif (($tr.modCount -gt 0 -or $tr.rows -gt 0) -and $tr.gui -eq 0 -and $tr.un -and $tr.un.enf -gt 0) {
+        W ('ANSWER trust: CARVE-OUT CONFIRMED - the TRUSTED GUI read ' + $(if ($tr.modCount -gt 0) { $tr.modCount } else { $tr.rows }) +
+           ' modules off the same protected pid with zero [Handle Access] rows of its own, while the untrusted LocalSystem caller on that pid reached ' +
+           [string]$tr.un.ok + '/' + [string]$tr.un.map.Count + ' ops with ' + [string]$tr.un.enf + ' enforced rows' +
+           '. Step 6 (StateIsPidTrusted) governs, not the SID class.')
+    } elseif (($tr.modCount -gt 0 -or $tr.rows -gt 0) -and $tr.gui -eq 0) {
+        W ('ANSWER trust: PARTIAL - the GUI read ' + $(if ($tr.modCount -gt 0) { $tr.modCount } else { $tr.rows }) +
+           ' modules off the protected pid, but the paired untrusted caller did NOT show an enforced row on that same pid (' +
+           $(if ($tr.un) { 'ops ' + [string]$tr.un.ok + '/' + [string]$tr.un.map.Count + ' enforced=' + [string]$tr.un.enf } else { 'leg failed' }) +
+           ' - so the scan succeeding proves nothing about step 6. Read the COLL lines above.')
+    } else {
+        W 'ANSWER trust: VOID - the Modules lane produced no module rows and no error line, so the scan never ran (pid field, a missing button, or the panel dropped the rows). Read the S| lines above.'
+    }
+} else {
+    W 'ANSWER trust: NOT RUN - no bm-trust result object.'
 }
 if (-not $CollOnly) {
 if (-not $plainOk) {
