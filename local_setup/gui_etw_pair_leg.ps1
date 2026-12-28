@@ -6,15 +6,35 @@
 param([string]$ErrLog = 'C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\local_setup\test2_stderr.txt', [string]$GuiPid)
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
+# Two overlapping instances of this script corrupt each other's log and drive the same GUI at once:
+# measured 08:51 — one instance logged the whole preflight, another truncated the file and left five
+# lines. One at a time. Local\ because a Global\ handle needs SeCreateGlobalPrivilege, which the
+# medium-IL pre-launch pass does not have (measured: New-Object threw and the script died before
+# writing anything, exit 0 with a five-minute-old log).
+try {
+    $script:mtx = New-Object System.Threading.Mutex($false, 'Local\PeregrinePairLeg')
+    if (-not $script:mtx.WaitOne(0)) { Write-Host 'another gui_etw_pair_leg instance holds the mutex - exiting'; exit 9 }
+} catch { Write-Host ('mutex guard unavailable, continuing: ' + $_.Exception.Message) }
 $log = Join-Path $PSScriptRoot 'etw_pair_leg_log.txt'
-Set-Content -Path $log -Value '' -Encoding UTF8
-function W($m) { Add-Content -Path $log -Value ([string]$m) -Encoding UTF8 }
+# A Git Bash `tail -f` opens the log without write sharing, so every write below fails and the run
+# finishes blind (measured 08:58: exit 0, log frozen at the 08:51 run's five lines). Refuse to run
+# without a writable log; a blind leg is worse than no leg.
+try { Set-Content -Path $log -Value '' -Encoding UTF8 -ErrorAction Stop } catch {
+    Write-Host ('FATAL log not writable: ' + $_.Exception.Message)
+    exit 8
+}
+function W($m) {
+    try { Add-Content -Path $log -Value ([string]$m) -Encoding UTF8 -ErrorAction Stop }
+    catch { Write-Host ('W-FAIL: ' + $_.Exception.Message + ' | ' + [string]$m) }
+}
 
 $princ0 = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $princ0.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     W 'not elevated — relaunching elevated'
     $fwd = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-ErrLog', $ErrLog)
     if ($GuiPid) { $fwd += @('-GuiPid', $GuiPid) }
+    # Hand the slot to the elevated child instead of making it fail the single-instance check.
+    try { if ($script:mtx) { [void]$script:mtx.ReleaseMutex() } } catch {}
     Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $fwd | Out-Null
     exit 0
 }
@@ -215,10 +235,12 @@ $PAIR = Join-Path $TEST 'cheat_etwti_pair.exe'
 if (-not (Test-Path $PAIR)) { W ('FATAL missing ' + $PAIR + ' - run test\_build_ti_tools.bat'); exit 4 }
 $HOLD = 15000
 
+# ',$rows' on top of an @() array makes the CALLER see a single element that is itself the array, so
+# every .Count below reads 1. Return the array plainly and let the call site wrap it.
 function Pair-Rows([int]$caller, [int]$target, [int]$skip) {
     $rows = @(Etw-Err ('^\[EtwTi\] REMOTE .*caller=' + $caller + ' target=' + $target) 100000)
     if ($skip -gt 0) { $rows = @($rows | Select-Object -Skip $skip) }
-    return ,$rows
+    return $rows
 }
 function Clear-Stamp([int]$p, [string]$label) {
     Set-PidEdit ([string]$p) | Out-Null
@@ -251,15 +273,26 @@ Start-Sleep -Seconds 2
 Set-PidEdit ([string]$pfId) | Out-Null
 Invoke-Button 'PPL' | Out-Null
 $w = Wait-Log 'pair-pf-stamp' 20
-W ('preflight stamp rows=' + @($w | Where-Object { $_ -match ('\[PPL\] set PID ' + $pfId) }).Count)
+$stampRows = @($w | Where-Object { $_ -match ('\[PPL\] set PID ' + $pfId) }).Count
+W ('preflight stamp rows=' + $stampRows)
+if (-not (Get-Process -Id $pfId -ErrorAction SilentlyContinue)) {
+    W ('ABORT: the dummy ' + $pfId + ' died around the PPL stamp. Nothing can be measured - a target has to ' +
+       'stay alive for its remote rows to mean anything. Check whether the stamp path terminates the target ' +
+       '(Light PPL turns on strict CFG; test\game.exe is built without /guard:cf).')
+    exit 7
+}
 $whileStamped = Killable $pfId
 W ('preflight while stamped: ' + $whileStamped + '  (killed here would mean the stamp is not enforcing)')
 Clear-Stamp ([int]$pfId) 'pair-pf-clear'
 Start-Sleep -Seconds 1
 $pfKill = Killable $pfId
 W ('preflight after clear: ' + $pfKill)
+if ($pfKill -eq 'gone') {
+    W 'ABORT: the stamped dummy exited on its own before the kill probe - the stamp path is killing the target, not shielding it.'
+    exit 7
+}
 if ($pfKill -ne 'killed') {
-    W 'ABORT: the deployed driver cannot lift a stamp (no cmd 19). Run deploy_peregrine_20261228.ps1 first - this leg would leave an unkillable GUI.'
+    W ('ABORT: the deployed driver cannot lift a stamp (no cmd 19), probe said: ' + $pfKill + '. Run deploy_peregrine_20261228.ps1 first - this leg would leave an unkillable GUI.')
     exit 5
 }
 if ($whileStamped -eq 'killed') { W 'ABORT: a stamped process was killable by a non-parent - the stamp is not in force, nothing here can be trusted.'; exit 5 }
@@ -283,6 +316,7 @@ function Run-Leg([string]$tag, [bool]$stampTarget, [bool]$stampTool) {
         Set-PidEdit ([string]$dpid) | Out-Null
         Invoke-Button 'PPL' | Out-Null
         Wait-Log ($tag + '-stampT') 20 | Out-Null
+        W ($tag + ' target alive after stamp=' + [bool](Get-Process -Id $dpid -ErrorAction SilentlyContinue))
     }
     $tl = Start-Tool $PAIR ("$dpid $HOLD $dtid") ($tag + '-tool')
     if ($stampTool) {
@@ -290,16 +324,34 @@ function Run-Leg([string]$tag, [bool]$stampTarget, [bool]$stampTool) {
         Set-PidEdit ([string]$tl.Id) | Out-Null
         Invoke-Button 'PPL' | Out-Null
         Wait-Log ($tag + '-stampC') 20 | Out-Null
+        W ($tag + ' caller alive after stamp=' + [bool](Get-Process -Id $tl.Id -ErrorAction SilentlyContinue))
     }
     $mark = @(Pair-Rows $tl.Id $dpid 0).Count
+    # WaitForExit(ms) on a Start-Process -PassThru object with redirected stdout returns false at once
+    # here (measured 08:47:31-08:47:45: all three legs raced ahead while their tool was still holding),
+    # which made every leg read as a timeout and the tool output as empty. Poll instead.
     $gone = $false
-    try { $gone = $tl.WaitForExit([int](($HOLD / 1000) + 50)) } catch {}
+    $deadline = (Get-Date).AddSeconds([int](($HOLD / 1000) + 45))
+    while ((Get-Date) -lt $deadline) {
+        try { if ($tl.HasExited) { $gone = $true; break } } catch { $gone = $true; break }
+        Start-Sleep -Milliseconds 500
+    }
+    # The TI record reaches stderr a beat after the tool's own 'done' line, so one fixed sleep loses
+    # rows (measured 09:05:42: the C leg's ALLOCVM_REMOTE/SETTHREADCONTEXT_REMOTE landed after the read
+    # and the leg reported 0 for ops that ran). Poll until the pair's row count stops growing.
     $rows = @(Pair-Rows $tl.Id $dpid $mark)
+    $t1 = Get-Date
+    while (((Get-Date) - $t1).TotalSeconds -lt 15) {
+        Start-Sleep -Seconds 1
+        $r = @(Pair-Rows $tl.Id $dpid $mark)
+        if ($r.Count -gt 0 -and $r.Count -eq $rows.Count) { break }
+        $rows = $r
+    }
     $tout = @(Out-Text ($tag + '-tool'))
     $okOpens = @($tout | Where-Object { $_ -match 'open .*-> OK' }).Count
     $allocOk = @($tout | Where-Object { $_ -match 'VirtualAllocEx RWX -> OK' }).Count
     $ctxOk = @($tout | Where-Object { $_ -match 'SetThreadContext -> OK' }).Count
-    W ($tag + ' toolExited=' + $gone + ' opensOK=' + $okOpens + ' allocOK=' + $allocOk + ' setctxOK=' + $ctxOk + ' TI_PAIR_ROWS=' + $rows.Count)
+    W ($tag + ' toolExited=' + $gone + ' opensOK=' + $okOpens + ' allocOK=' + $allocOk + ' setctxOK=' + $ctxOk + ' TI_PAIR_ROWS=' + $rows.Count + ' matcher caller=' + $tl.Id + ' target=' + $dpid + ' skip=' + $mark)
     foreach ($l in $tout) { W ('  T| ' + $l) }
     foreach ($l in $rows) { W ('  MINE| ' + $l) }
     return @{ dpid = $dpid; tl = $tl; gm = $gm; rows = $rows.Count; opens = $okOpens }
@@ -324,13 +376,28 @@ foreach ($leg in @($P, $E, $C)) {
     W ([string]$leg.dpid + ' dummy -> ' + (Killable $leg.dpid))
     try { if (-not $leg.tl.HasExited) { $leg.tl.Kill(); W ('tool ' + $leg.tl.Id + ' killed') } } catch { W ('tool stuck ' + $leg.tl.Id) }
 }
+# The tracked-pid sweep above only knows the dummies whose pid it parsed. Any game.exe still alive is
+# one of ours (the real client is client.exe) and may still carry a stamp, so clear and take it down
+# regardless — an orphan stamped process is the one failure mode that ends in a reboot.
+foreach ($q in @(Get-Process game -ErrorAction SilentlyContinue)) {
+    Clear-Stamp ([int]$q.Id) ('pair-sweep-' + $q.Id)
+    W ('sweep ' + $q.Id + ' -> ' + (Killable $q.Id))
+}
+$left = @(Get-Process game -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+W ('game.exe left after cleanup: ' + (@($left) -join ','))
 
 W ('VERDICT P pair rows=' + $P.rows + ' opens=' + $P.opens + ' | E target-only rows=' + $E.rows + ' opens=' + $E.opens + ' | C plain rows=' + $C.rows + ' opens=' + $C.opens)
-if ($P.rows -gt 0) {
-    W 'ANSWER: a PPL-stamped target that is reachable DOES emit remote TI records - the stamp buys the TI lane something.'
-} elseif ($P.opens -gt 0) {
-    W 'ANSWER: the pair opened and the ops ran, yet zero remote TI records - target protection is not what gates the TI emit lane.'
+# rows>0 alone proves nothing about the question. Item 8 asks whether the STAMP buys the TI lane
+# something, so the pair leg has to be compared against the identical operations on an unstamped
+# target (C). Measured 09:06: P rows=2 opens=10, C rows=2 opens=10, E rows=0 opens=2.
+if ($P.opens -eq 0) {
+    W 'ANSWER: the pair never opened - the Antimalware pairing table read from ntoskrnl does not survive the real access check; item 8 stays closed.'
+} elseif ($P.rows -eq 0) {
+    W ('ANSWER: no. The pair opened ' + $P.opens + ' of 10 and ran its ops, yet emitted zero TI records where the same ops against an unstamped target emitted ' + $C.rows + ' - protection suppresses the lane instead of feeding it.')
+} elseif ($P.rows -eq $C.rows -and $P.opens -eq $C.opens) {
+    W ('ANSWER: no. A reachable PPL-stamped target emits exactly what an unstamped one does (P rows=' + $P.rows + ' opens=' + $P.opens + ' == C rows=' + $C.rows + ' opens=' + $C.opens + '). The stamp is invisible to the TI lane; what decides whether records exist at all is reachability, which the ObCallback handle strip already owns (E: ' + $E.opens + ' of 10 opens, 0 rows).')
+    W 'NOTE: the pair leg also shows the cost - a PPL caller keeps 10/10 opens on a stamped target, so the stamp does not stop a cheat that can reach PPL, it only fails to hide it.'
 } else {
-    W 'ANSWER: the pair never opened - the pairing table read from ntoskrnl does not survive the real access check; item 8 stays closed.'
+    W ('ANSWER: yes, partially - the stamped pair emitted ' + $P.rows + ' rows against ' + $C.rows + ' for the same ops unstamped, so protection changes the record set.')
 }
 W 'pair leg done'

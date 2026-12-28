@@ -1,0 +1,210 @@
+﻿
+start 09:08:48 gui=26424 errlog=gui_stderr.txt
+preflight dummy=5948 (parent is cmd, not this shell)
+SET-EDIT pid readback='5948'
+CLICK PPL
+[pair-pf-stamp] 163 new log line(s)
+   LOG| 08:43:22 [Driver] kernel component online
+   LOG| 08:43:22 connected (GUI PID 26424 trusted) | game-x64: C:\Peregrine\PeregrineGame_x64.dll | game-x86: C:\Peregrine\PeregrineGame_x86.dll | sensor-x64: C:\Peregrine\PeregrineSensor_x64.dll | sensor-x86: C:\Peregrine\PeregrineSensor_x86.dll
+   LOG| 08:43:27 cleared all PIDs
+   LOG| 08:43:35 [ETW-TI] Setting PPL and starting trace...
+   LOG| 08:43:35 [ETW-TI] ETW-TI started (PID 26424 set to PPL)
+   LOG| 08:43:38 [ETW-TI] ALLOCVM_REMOTE [X] | svchost.exe(3920) TID 6992 → powershell.exe(16588) | 0x22AF8340000 size=0xb7000 prot=0x40
+   LOG| 08:43:38 [ETW-TI] ALLOCVM_REMOTE [X] | svchost.exe(3920) TID 6992 → powershell.exe(16588) | 0x22AF7630000 size=0x260 prot=0x40
+   LOG| 08:44:26 [ETW-TI] ALLOCVM_REMOTE [X] | svchost.exe(3920) TID 6992 → PID 19296 | 0x28A00440000 size=0xb7000 prot=0x40
+   LOG| 08:44:26 [ETW-TI] ALLOCVM_REMOTE [X] | svchost.exe(3920) TID 6992 → PID 19296 | 0x28A00260000 size=0x260 prot=0x40
+   LOG| 08:44:28 [ETW-TI] QUEUEAPC_REMOTE | grep.exe(23928) TID 27520 → svchost.exe(3832) | 0x7FFA282F79C0
+   LOG| 08:45:00 [ETW-TI] ALLOCVM_REMOTE [X] | svchost.exe(3920) TID 6992 → powershell.exe(6564) | 0x26C40010000 size=0xb7000 prot=0x40
+   LOG| 08:45:00 [ETW-TI] ALLOCVM_REMOTE [X] | svchost.exe(3920) TID 6992 → powershell.exe(6564) | 0x26C3FF50000 size=0x260 prot=0x40
+   LOG| 08:45:25 [ETW-TI] QUEUEAPC_REMOTE | System(4) TID 23556 → svchost.exe(3832) | 0x7FFA282F79C0
+   LOG| 08:45:44 [ETW-TI] ALLOCVM_REMOTE [X] | cheat_etwti.exe(25524) TID 22992 → game.exe(18672) | 0x235A5300000 size=0x1000 prot=0x40
+   LOG| 08:45:53 added PID 18672
+   LOG| 08:45:55 [Handle Access] cheat_etwti.ex (PID 20664) -> PID=18672 op=create [VM_OPERATION|VM_READ|VM_WRITE] [enforced: granted no dangerous bits]
+   LOG| 08:45:58 [Handle Access] cheat_etwti.ex (PID 20664) -> thread 21840 of PID=18672 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+   LOG| 08:46:21 [ETW-TI] ETW-TI stopped, protection cleared
+   LOG| 08:46:26 [Handle Access] powershell.exe (PID 18348) -> PID=18672 op=create [TERMINATE] [enforced: granted no dangerous bits]
+   LOG| 08:46:27 removed PID 18672
+   LOG| 08:47:16 [PPL] set PID 26108
+   LOG| 08:47:18 [PPL] cleared PID 26108
+   LOG| 08:47:21 [ETW-TI] Setting PPL and starting trace...
+   LOG| 08:47:21 [ETW-TI] ETW-TI started (PID 26424 set to PPL)
+   LOG| 08:47:25 [ETW-TI] QUEUEAPC_REMOTE | grep.exe(23928) TID 27520 → svchost.exe(3832) | 0x7FFA282F79C0
+   LOG| 08:47:29 [PPL] set PID 25440
+   LOG| 08:47:31 [PPL] set PID 15368
+   LOG| 08:47:39 [PPL] set PID 8724
+   LOG| 08:47:47 [ETW-TI] ALLOCVM_REMOTE [X] | PID 15368 TID 20040 → game.exe(25440) | 0x1EE6F940000 size=0x1000 prot=0x40
+   LOG| 08:47:47 [ETW-TI] SETTHREADCONTEXT_REMOTE | PID 15368 TID 20040 → game.exe(25440) | 0x7FFA58681444
+preflight stamp rows=1
+preflight while stamped: REFUSED: Exception calling "Kill" with "0" argument(s): "Access is denied"  (killed here would mean the stamp is not enforcing)
+SET-EDIT pid readback='5948'
+CLICK PPL off
+[pair-pf-clear] 1 new log line(s)
+   LOG| 09:08:57 [PPL] cleared PID 5948
+preflight after clear: killed
+preflight OK - cmd 19 works, stamps are reversible
+CLICK ETW-TI
+[pair-start] 2 new log line(s)
+   LOG| 09:09:00 [ETW-TI] Setting PPL and starting trace...
+   LOG| 09:09:00 [ETW-TI] ETW-TI started (PID 26424 set to PPL)
+TOOL game.exe pid=9764 args='' tag=pair-P-game
+pair-P dummy pid=9764 tid=3304 stampTarget=True stampTool=True
+SET-EDIT pid readback='9764'
+CLICK PPL
+[pair-P-stampT] 1 new log line(s)
+   LOG| 09:09:08 [PPL] set PID 9764
+pair-P target alive after stamp=True
+TOOL cheat_etwti_pair.exe pid=3436 args='9764 15000 3304' tag=pair-P-tool
+SET-EDIT pid readback='3436'
+CLICK PPL
+[pair-P-stampC] 1 new log line(s)
+   LOG| 09:09:11 [PPL] set PID 3436
+pair-P caller alive after stamp=True
+pair-P toolExited=True opensOK=10 allocOK=1 setctxOK=1 TI_PAIR_ROWS=2 matcher caller=3436 target=9764 skip=0
+  T| [PAIR] self=3436 target=9764 tid=3304 hold=15000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> OK
+  T| [PAIR] WriteProcessMemory -> OK (6 bytes)
+  T| [PAIR] ReadProcessMemory -> OK (8 bytes)
+  T| [PAIR] VirtualProtectEx RWX->RX -> OK (old=0x40)
+  T| [PAIR] SuspendThread -> 0 (0xFFFFFFFF == failed)
+  T| [PAIR] GetThreadContext -> rip=0x7ffa58681444
+  T| [PAIR] SetThreadContext -> OK
+  T| [PAIR] done
+  MINE| [EtwTi] REMOTE #2 ALLOCVM_REMOTE caller=3436 target=9764 base=0x2c4d2660000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  MINE| [EtwTi] REMOTE #3 SETTHREADCONTEXT_REMOTE caller=3436 target=9764 base=0x7ffa58681444 prot=0x0 last=0x0 kw=0x8000000000004000 id=5 task=5 tdh=true
+TOOL game.exe pid=19088 args='' tag=pair-E-game
+pair-E dummy pid=19088 tid=24724 stampTarget=True stampTool=False
+SET-EDIT pid readback='19088'
+CLICK PPL
+[pair-E-stampT] 5 new log line(s)
+   LOG| 09:09:23 [ETW-TI] ALLOCVM_REMOTE [X] | explorer.exe(8356) TID 11868 → PID 19960 | 0x15950320000 size=0x3600 prot=0x40
+   LOG| 09:09:27 [ETW-TI] ALLOCVM_REMOTE [X] | PID 3436 TID 7368 → game.exe(9764) | 0x2C4D2660000 size=0x1000 prot=0x40
+   LOG| 09:09:28 [ETW-TI] SETTHREADCONTEXT_REMOTE | PID 3436 TID 7368 → game.exe(9764) | 0x7FFA58681444
+   LOG| 09:09:29 [ETW-TI] QUEUEAPC_REMOTE | Qoder.exe(20084) TID 9424 → svchost.exe(3832) | 0x7FFA282F79C0
+   LOG| 09:09:36 [PPL] set PID 19088
+pair-E target alive after stamp=True
+TOOL cheat_etwti_pair.exe pid=22852 args='19088 15000 24724' tag=pair-E-tool
+pair-E toolExited=True opensOK=2 allocOK=0 setctxOK=0 TI_PAIR_ROWS=0 matcher caller=22852 target=19088 skip=0
+  T| [PAIR] self=22852 target=19088 tid=24724 hold=15000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> err=5
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> err=5
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> err=5
+  T| [PAIR] open VM_OPERATION                 -> err=5
+  T| [PAIR] open VM_READ                      -> err=5
+  T| [PAIR] open VM_WRITE                     -> err=5
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> err=5
+  T| [PAIR] open ALL_ACCESS                   -> err=5
+  T| [PAIR] NO VM HANDLE err=5 - remote ops skipped
+  T| [PAIR] done
+TOOL game.exe pid=1872 args='' tag=pair-C-game
+pair-C dummy pid=1872 tid=22832 stampTarget=False stampTool=False
+TOOL cheat_etwti_pair.exe pid=4304 args='1872 15000 22832' tag=pair-C-tool
+pair-C toolExited=True opensOK=10 allocOK=1 setctxOK=1 TI_PAIR_ROWS=2 matcher caller=4304 target=1872 skip=0
+  T| [PAIR] self=4304 target=1872 tid=22832 hold=15000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> OK
+  T| [PAIR] WriteProcessMemory -> OK (6 bytes)
+  T| [PAIR] ReadProcessMemory -> OK (8 bytes)
+  T| [PAIR] VirtualProtectEx RWX->RX -> OK (old=0x40)
+  T| [PAIR] SuspendThread -> 0 (0xFFFFFFFF == failed)
+  T| [PAIR] GetThreadContext -> rip=0x7ffa58681444
+  T| [PAIR] SetThreadContext -> OK
+  T| [PAIR] done
+  MINE| [EtwTi] REMOTE #6 ALLOCVM_REMOTE caller=4304 target=1872 base=0x24faf450000 prot=0x40 last=0x0 kw=0x8000000000000004 id=1 task=1 tdh=true
+  MINE| [EtwTi] REMOTE #7 SETTHREADCONTEXT_REMOTE caller=4304 target=1872 base=0x7ffa58681444 prot=0x0 last=0x0 kw=0x8000000000004000 id=5 task=5 tdh=true
+CLICK ETW stop
+[pair-stop] 4 new log line(s)
+   LOG| 09:10:29 [ETW-TI] QUEUEAPC_REMOTE | System(4) TID 24284 → svchost.exe(3832) | 0x7FFA282F79C0
+   LOG| 09:10:31 [ETW-TI] ALLOCVM_REMOTE [X] | PID 4304 TID 9232 → game.exe(1872) | 0x24FAF450000 size=0x1000 prot=0x40
+   LOG| 09:10:31 [ETW-TI] SETTHREADCONTEXT_REMOTE | PID 4304 TID 9232 → game.exe(1872) | 0x7FFA58681444
+   LOG| 09:10:33 [ETW-TI] ETW-TI stopped, protection cleared
+  STOP| 09:10:29 [ETW-TI] QUEUEAPC_REMOTE | System(4) TID 24284 → svchost.exe(3832) | 0x7FFA282F79C0
+  STOP| 09:10:31 [ETW-TI] ALLOCVM_REMOTE [X] | PID 4304 TID 9232 → game.exe(1872) | 0x24FAF450000 size=0x1000 prot=0x40
+  STOP| 09:10:31 [ETW-TI] SETTHREADCONTEXT_REMOTE | PID 4304 TID 9232 → game.exe(1872) | 0x7FFA58681444
+  STOP| 09:10:33 [ETW-TI] ETW-TI stopped, protection cleared
+  ERR| [EtwTi] ProcessTrace returned WIN32_ERROR(0) after 72.8994931s (records=4049 remote=609)
+  ERR| [EtwTi] ProcessTrace returned WIN32_ERROR(0) after 91.6429468s (records=4331 remote=5)
+  ERR| [EtwTi] ProcessTrace returned WIN32_ERROR(0) after 93.1282481s (records=4818 remote=7)
+  HIST| [EtwTi] key kw=0x10000000000 id=35 task=13 total=1 classified=1
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=1494 classified=1494
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=1 classified=1
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x4000 id=5 task=5 total=1 classified=1
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=3673 classified=3673
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=5 classified=5
+  HIST| [EtwTi] key kw=0x2000 id=24 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x4000 id=5 task=5 total=2 classified=2
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=3769 classified=3769
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=20 classified=20
+  HIST| [EtwTi] key kw=0x100 id=8 task=3 total=401 classified=401
+  HIST| [EtwTi] key kw=0x2000 id=24 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x4000 id=5 task=5 total=2 classified=2
+  HIST| [EtwTi] key kw=0x10000000000 id=35 task=13 total=1 classified=1
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=4230 classified=4230
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=3 classified=3
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x4000 id=5 task=5 total=2 classified=2
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=4415 classified=4415
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=6 classified=6
+  HIST| [EtwTi] key kw=0x2000 id=24 task=4 total=2 classified=2
+  HIST| [EtwTi] key kw=0x4000 id=5 task=5 total=2 classified=2
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=3440 classified=3440
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=6 classified=6
+  HIST| [EtwTi] key kw=0x2000 id=24 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x4000 id=5 task=5 total=2 classified=2
+  HIST| [EtwTi] key kw=0x100000 id=15 task=8 total=300 classified=300
+  HIST| [EtwTi] key kw=0x200000 id=16 task=8 total=300 classified=300
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=4326 classified=4326
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=2 classified=2
+  HIST| [EtwTi] key kw=0x2000 id=24 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x4000 id=5 task=5 total=2 classified=2
+  HIST| [EtwTi] key kw=0x1 id=6 task=1 total=4809 classified=4809
+  HIST| [EtwTi] key kw=0x4 id=1 task=1 total=3 classified=3
+  HIST| [EtwTi] key kw=0x1000 id=4 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x2000 id=24 task=4 total=1 classified=1
+  HIST| [EtwTi] key kw=0x4000 id=5 task=5 total=2 classified=2
+  HIST| [EtwTi] key kw=0x40000000 id=30 task=10 total=1 classified=0
+  HIST| [EtwTi] key kw=0x80000000 id=32 task=10 total=1 classified=0
+SET-EDIT pid readback='9764'
+CLICK PPL off
+[pair-clear-9764] 1 new log line(s)
+   LOG| 09:10:35 [PPL] cleared PID 9764
+SET-EDIT pid readback='19088'
+CLICK PPL off
+[pair-clear-19088] 1 new log line(s)
+   LOG| 09:10:38 [PPL] cleared PID 19088
+SET-EDIT pid readback='1872'
+CLICK PPL off
+[pair-clear-1872] 1 new log line(s)
+   LOG| 09:10:40 [PPL] cleared PID 1872
+9764 dummy -> killed
+19088 dummy -> killed
+1872 dummy -> killed
+game.exe left after cleanup: 
+VERDICT P pair rows=2 opens=10 | E target-only rows=0 opens=2 | C plain rows=2 opens=10
+ANSWER: no. A reachable PPL-stamped target emits exactly what an unstamped one does (P rows=2 opens=10 == C rows=2 opens=10). The stamp is invisible to the TI lane; what decides whether records exist at all is reachability, which the ObCallback handle strip already owns (E: 2 of 10 opens, 0 rows).
+NOTE: the pair leg also shows the cost - a PPL caller keeps 10/10 opens on a stamped target, so the stamp does not stop a cheat that can reach PPL, it only fails to hide it.
+pair leg done
