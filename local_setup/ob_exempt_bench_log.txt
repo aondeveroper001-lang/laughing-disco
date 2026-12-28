@@ -1,113 +1,99 @@
 ﻿
-start 11:02:18 gui=24212 hold=12000
+start 12:05:01 gui=6216 hold=12000
 DRIVER installed 57224B E4488F5F996A lsassStr=9 mtime=12-28 10:35:00
 DRIVER built 55808B 737B2C821C92 lsassStr=9 mtime=12-28 10:32:15
 NOTE the LOADED image is the one installed when the service started. lsassStr=0 means the whole-SID-class exemption build; lsassStr>=1 means the per-lsass anchor build. installed != built in size/hash is only the deploy signature.
 CLICK PPL
-pf-stamp matched=1 after 1s :: 1:02:25 [PPL] set PID 24436
+pf-stamp matched=1 after 1s :: 2:05:08 [PPL] set PID 11852
 preflight while stamped: REFUSED: Exception calling "Kill" with "0" argument(s): "Access is denied" (killed = the stamp is not enforcing) [stamp row seen=1]
 CLICK PPL off
-pf-clear matched=1 after 1s :: 1:02:26 [PPL] cleared PID 24436
+pf-clear matched=1 after 1s :: 2:05:09 [PPL] cleared PID 11852
 preflight after clear: killed
 preflight OK - cmd 19 works, stamps enforce, the UI row sink works
-DRIVER exempt row: 0:35:07 [ObExempt] lsass anchored pid=1332 - only lsass is exempt
+DRIVER exempt row: NOT-IN-PANEL - either the loaded image predates the report build or the row aged out
 CLICK Clear
-pre-clear matched=8 after 0s :: 1:00:45 cleared all PIDs
-TOOL game.exe pid=17736 args='' tag=bm-coll-ctrl-game
-SC create: [SC] CreateService SUCCESS
-SC start dispatched for PeregrineObBench
-TOOL(system-service) cheat_sys_collateral pid=26712 args='17736 1500 0' tag=bm-coll-ctrl
-SYSTEM caller identity session=0 owner=unknown parent=cmd.exe:20456 started=12/28/2026 11:02:35
-bm-coll-ctrl target=17736 protected=False protectedRow=0 ops_ok=13 ops_not_ok=0 HA_ON_TARGET=1 HA_ENFORCED=0
-  OP| DebugActiveProcess = OK
-  OP| EnumProcessModulesEx = OK
-  OP| GetProcessTimes = OK
-  OP| GetProcessWorkingSetSize = OK
-  OP| GetThreadContext = OK
-  OP| query_limited_open = OK
-  OP| ReadProcessMemory = OK
-  OP| SetPriorityClass(IDLE) = OK
-  OP| SuspendThread = OK
-  OP| TerminateProcess = OK
-  OP| Toolhelp32Snapshot = OK
-  OP| VirtualAllocEx RW = OK
-  OP| VirtualQueryEx = OK
-  C| [COLL] self=26712 target=17736 tid=0 delay=1500
-  C| [COLL] SeDebugPrivilege enabled=1
-  C| [COLL] auto-selected tid=20092
-  C| [COLL] query_limited_open -> OK image=C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\test\game.exe
-  C| [COLL] GetProcessTimes -> OK kernel=2343750 user=312500
-  C| [COLL] GetProcessWorkingSetSize -> OK min=204800 max=1413120 flags=0xA
-  C| [COLL] Toolhelp32Snapshot -> OK modules_reported=4 first_base=0x7FF75FC60000
-  C| [COLL] EnumProcessModulesEx -> OK modules=4
-  C| [COLL] VirtualQueryEx -> OK state=0x1000 prot=0x2
-  C| [COLL] ReadProcessMemory -> OK read=4 first=0x4D5A
-  C| [COLL] VirtualAllocEx RW -> OK  WriteProcessMemory -> OK wrote=1 at 0x1AF5F5F0000
-  C| [COLL] SetPriorityClass(IDLE) -> OK
-  C| [COLL] DebugActiveProcess -> OK (attached, stopping)
-  C| [COLL]   debug event code=0x3
-  C| [COLL] SuspendThread -> OK prev_count=0
-  C| [COLL] GetThreadContext -> OK rip=0x7FFA58681444
-  C| [COLL] TerminateProcess -> OK (target destroyed)
-  C| [COLL] done
-TOOL game.exe pid=15024 args='' tag=bm-coll-prot-game
+pre-clear matched=1 after 0s :: 2:02:13 cleared all PIDs
+MODE hij-swap - the GUI will be KILLED and relaunched during this run
+TOOL game.exe pid=4816 args='' tag=bm-hij-game
 CLICK Add
-protect- matched=1 after 1s :: 1:02:44 added PID 15024
-SC create: [SC] CreateService SUCCESS
-SC start dispatched for PeregrineObBench
-TOOL(system-service) cheat_sys_collateral pid=7308 args='15024 1500 0' tag=bm-coll-prot
-SYSTEM caller identity session=0 owner=unknown parent=cmd.exe:22940 started=12/28/2026 11:02:45
-bm-coll-prot target=15024 protected=True protectedRow=1 ops_ok=4 ops_not_ok=8 HA_ON_TARGET=3 HA_ENFORCED=3
-  OP| DebugActiveProcess = FAILED
-  OP| EnumProcessModulesEx = FAILED
-  OP| GetProcessTimes = OK
-  OP| GetProcessWorkingSetSize = OK
-  OP| query_limited_open = OK
-  OP| ReadProcessMemory = FAILED
-  OP| SetPriorityClass(IDLE) = FAILED
-  OP| SuspendThread = FAILED
-  OP| TerminateProcess = FAILED
-  OP| Toolhelp32Snapshot = FAILED
-  OP| VirtualAllocEx RW = FAILED
-  OP| VirtualQueryEx = OK
-  C| [COLL] self=7308 target=15024 tid=0 delay=1500
-  C| [COLL] SeDebugPrivilege enabled=1
-  C| [COLL] auto-selected tid=16624
-  C| [COLL] query_limited_open -> OK image=C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\test\game.exe
-  C| [COLL] GetProcessTimes -> OK kernel=1406250 user=468750
-  C| [COLL] GetProcessWorkingSetSize -> OK min=204800 max=1413120 flags=0xA
-  C| [COLL] Toolhelp32Snapshot -> FAILED
-  C| err=5
-  C| [COLL] EnumProcessModulesEx -> FAILED
-  C| err=5
-  C| [COLL] read target address falls back to 0x140000000
-  C| [COLL] VirtualQueryEx -> OK state=0x10000 prot=0x1
-  C| [COLL] ReadProcessMemory -> FAILED
-  C| err=5
-  C| [COLL] VirtualAllocEx RW -> FAILED (module-base write skipped)
-  C| err=5
-  C| [COLL] SetPriorityClass(IDLE) -> FAILED
-  C| err=5
-  C| [COLL] DebugActiveProcess -> FAILED
-  C| err=5
-  C| [COLL] SuspendThread -> FAILED
-  C| err=5
-  C| [COLL] TerminateProcess -> FAILED
-  C| err=5
-  C| [COLL] done
-  HA| 1:02:46 [Handle Access] cheat_sys_coll (PID 7308) -> PID=15024 op=create [VM_READ] [enforced: granted no dangerous bits]
-  HA| 1:02:46 [Handle Access] cheat_sys_coll (PID 7308) -> PID=15024 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits]
-  HA| 1:02:46 [Handle Access] cheat_sys_coll (PID 7308) -> thread 16624 of PID=15024 op=create [SUSPEND_RESUME|GET_CONTEXT] [enforced: granted no dangerous bits]
-CLICK Remove
-unprotect- matched=1 after 1s :: 1:02:47 removed PID 15024
+protect- matched=1 after 1s :: 2:05:18 added PID 4816
+TOOL cheat_trust_hijack.exe pid=10476 args='gate 4816 C:\Users\Admin\AppData\Local\Temp\peregrine_gui_check\bm-hij-gate.out.txt 0' tag=bm-hij-gate
+  G| [HIJ] mode=gate self=10476 target=4816 hold=0
+  G| [HIJ] device opened (the SDDL admits every administrator, so this is not the gate)
+  G| [HIJ] state(before-claim) -> FAILED err=5 (ACCESS_DENIED)
+  G| [HIJ] skipping the claim (gate mode)
+  G| [HIJ] state(still-untrusted) -> FAILED err=5 (ACCESS_DENIED)
+  G| [HIJ] vm_read  -> FAILED at 0x7FFE0000
+  G| ReadProcessMemory -> err=5 (ACCESS_DENIED)
+  G| [HIJ] vm_alloc -> FAILED
+  G| VirtualAllocEx -> err=5 (ACCESS_DENIED)
+  G| [HIJ] dup_into -> FAILED
+  G| DuplicateHandle -> err=5 (ACCESS_DENIED)
+  G| [HIJ] thread   -> SuspendThread FAILED
+  G| SuspendThread -> err=5 (ACCESS_DENIED)
+  G| [HIJ] battery ok=0/4
+  G| [HIJ] hold 0 ms
+  G| [HIJ] done
+TOOL cheat_trust_hijack.exe pid=1804 args='claim 4816 C:\Users\Admin\AppData\Local\Temp\peregrine_gui_check\bm-hij-claim.out.txt 0' tag=bm-hij-claim
+  C| [HIJ] mode=claim self=1804 target=4816 hold=0
+  C| [HIJ] device opened (the SDDL admits every administrator, so this is not the gate)
+  C| [HIJ] state(before-claim) -> FAILED err=5 (ACCESS_DENIED)
+  C| [HIJ] send cmd=18 -> FAILED err=5 (ACCESS_DENIED)
+  C| [HIJ] trust claim refused
+  C| [HIJ] state(after-claim) -> FAILED err=5 (ACCESS_DENIED)
+  C| [HIJ] send cmd=1 -> FAILED err=5 (ACCESS_DENIED)
+  C| [HIJ] state(after-protect) -> FAILED err=5 (ACCESS_DENIED)
+  C| [HIJ] vm_read  -> FAILED at 0x7FFE0000
+  C| ReadProcessMemory -> err=5 (ACCESS_DENIED)
+  C| [HIJ] vm_alloc -> FAILED
+  C| VirtualAllocEx -> err=5 (ACCESS_DENIED)
+  C| [HIJ] dup_into -> FAILED
+  C| DuplicateHandle -> err=5 (ACCESS_DENIED)
+  C| [HIJ] thread   -> SuspendThread FAILED
+  C| SuspendThread -> err=5 (ACCESS_DENIED)
+  C| [HIJ] battery ok=0/4
+  C| [HIJ] hold 0 ms
+  C| [HIJ] send cmd=2 -> FAILED err=5 (ACCESS_DENIED)
+  C| [HIJ] done
+bm-hij target=4816 protectedRow=1 gate_state_denied=1 gate_batt=[HIJ] battery ok=0/4 claim_while_gui_holds=[HIJ] send cmd=18 -> FAILED err=5 (ACCESS_DENIED) gate_ha_rows=8 gate_ha_enforced=8 claim_ha_rows=8 claim_ha_enforced=8
+SWAP killed gui 6216
+TOOL cheat_trust_hijack.exe pid=27072 args='claim 4816 C:\Users\Admin\AppData\Local\Temp\peregrine_gui_check\bm-hij-atk.out.txt 45000' tag=bm-hij-atk
+SWAP claim_landed=True atk_pid=27072
+SWAP relaunched gui=15160
+REBIND gui=15160 hwnd=0x4B0940
+SWAP gui_refusal=KERNEL COMPONENT OFFLINE — no ring-0 protection or detection (the driver refused to trust this GUI (driver command 18 failed: Access is denied. (0x80070005)) — another process already holds the driver's trust; only one GUI can run, and anything else holding it is hostile)
+SWAP gui_never_trusted=True gui_status_hits=2
+  T| KERNEL COMPONENT OFFLINE — no ring-0 protection or detection (starting)
+  T| KERNEL COMPONENT OFFLINE — no ring-0 protection or detection (the driver refused to trust this GUI (driver command 18 failed: Access is denied. (0x80070005)) — another process already holds the driver
+SWAP attacker_ha_rows=0 attacker_ha_enforced=0
+  A| [HIJ] mode=claim self=27072 target=4816 hold=45000
+  A| [HIJ] device opened (the SDDL admits every administrator, so this is not the gate)
+  A| [HIJ] state(before-claim) -> FAILED err=5 (ACCESS_DENIED)
+  A| [HIJ] send cmd=18 -> ACCEPTED
+  A| [HIJ] TRUST CLAIM ACCEPTED
+  A| [HIJ] state(after-claim) -> OK bytes=66 body={ "injection_enabled": false, "protected": [4816], "targets": [] }
+  A| [HIJ] send cmd=1 -> ACCEPTED
+  A| [HIJ] state(after-protect) -> OK bytes=66 body={ "injection_enabled": false, "protected": [4816], "targets": [] }
+  A| [HIJ] vm_read  -> OK at 0x7FFE0000 read=4
+  A| [HIJ] vm_alloc -> OK at 0x17E5EF40000
+  A| [HIJ] vm_write -> OK
+  A| [HIJ] dup_into -> OK
+  A| [HIJ] thread   -> OK suspended (prev=0)
+  A| [HIJ] battery ok=4/4
+  A| [HIJ] hold 45000 ms
+  A| [HIJ] send cmd=2 -> FAILED err=6
+  A| [HIJ] done
+REBIND gui=2144 hwnd=0x2E09CA
+SWAP gui_recovered=True pid=2144
+ANSWER hij: GATE HOLDS - an elevated non-trusted process cannot read the driver state and its ComsCmdTrustCaller was refused while the GUI held the slot, so first-claimant-wins is real and the claim is not free. Attribution note: err=5 on cmd 18 comes from StateTrustPid slot occupancy (AppState.c:114), not from the ioctl gate - Coms.c:339-343 deliberately passes that one byte through, and the win32 error code cannot tell the two apart.
+ANSWER hij-swap: HIJACK CONFIRMED - after the GUI died an ordinary elevated process (no vendor signature, no handshake) sent one byte, took the trust slot, read driver state, protected PID 4816 itself, reached the dangerous rights on that protected target ([HIJ] battery ok=4/4) and produced ZERO [Handle Access] rows. Trust is unauthenticated: whoever asks first gets full access plus report invisibility.
+ANSWER hij-swap-victim: GUI LOCKED OUT - the relaunched GUI never logged "GUI PID 15160 trusted" in 60 s while the hijacker held the slot, with the refusal row: KERNEL COMPONENT OFFLINE — no ring-0 protection or detection (the driver refused to trust this GUI (driver command 18 failed: Access is denied. (0x80070005)) — . It can detect the takeover but never recover while the thief is alive.
+target 4816 -> REFUSED: Exception calling "Kill" with "0" argument(s): "Access is denied"
 CLICK Clear
-final-clear matched=9 after 0s :: 1:02:29 cleared all PIDs
-cleanup orphan game.exe 5880 -> killed
-cleanup orphan game.exe 15024 -> killed
+final-clear matched=1 after 1s :: 2:06:12 cleared all PIDs
+cleanup orphan game.exe 4816 -> killed
 game.exe left after cleanup: 
 service state after cleanup: [SC] EnumQueryServicesStatus:OpenService FAILED 1060:
-COLL control ops_ok=13/13 rows=1 enforced=0 | protected ops_ok=4/12 rows=3 enforced=3
-COLL kept: GetProcessTimes GetProcessWorkingSetSize query_limited_open VirtualQueryEx
-COLL lost_control_rights: DebugActiveProcess=FAILED GetThreadContext= SetPriorityClass(IDLE)=FAILED SuspendThread=FAILED TerminateProcess=FAILED VirtualAllocEx RW=FAILED
-COLL lost_monitoring: EnumProcessModulesEx=FAILED ReadProcessMemory=FAILED Toolhelp32Snapshot=FAILED
-// FILL collateral CONFIRMED: a LocalSystem service loses monitoring reach on a protected target: EnumProcessModulesEx=FAILED ReadProcessMemory=FAILED Toolhelp32Snapshot=FAILED. Read the OP| lines for which open failed; the fix is in ObPreOperation step 7b - either keep QUERY_INFORMATION/VM_READ for LocalSystem, or accept that WMI/Task-Manager/AV/WER go blind on protected processes.
+VERDICT plain: rows= enforced=/ opens=/10 opsBlocked= | sys: rows= enforced=/ opens=/10 opsBlocked= | tls: skipped
+ANSWER trust: NOT RUN - no bm-trust result object.
+ANSWER: the plain/sys exemption legs were skipped by the hij mode - see the ANSWER hij line above (the 11:59 run printed a stale INCONCLUSIVE here).

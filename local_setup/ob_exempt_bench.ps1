@@ -32,7 +32,7 @@
 #
 # Log: local_setup/ob_exempt_bench_log.txt. Elevated, self-relaunching, UIA plumbing as in
 # ppl_strip_probe.ps1. The cmd 19 preflight is kept on purpose: an unreleasable stamp means a reboot.
-param([string]$ErrLog = 'C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\local_setup\gui_stderr.txt', [string]$GuiPid, [switch]$SkipTls, [switch]$SkipColl, [switch]$CollOnly, [switch]$TrustOnly)
+param([string]$ErrLog = 'C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\local_setup\gui_stderr.txt', [string]$GuiPid, [switch]$SkipTls, [switch]$SkipColl, [switch]$CollOnly, [switch]$TrustOnly, [switch]$Hij, [switch]$HijSwap)
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try {
@@ -58,6 +58,8 @@ if (-not $princ0.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator
     if ($SkipColl) { $fwd += '-SkipColl' }
     if ($CollOnly) { $fwd += '-CollOnly' }
     if ($TrustOnly) { $fwd += '-TrustOnly' }
+    if ($Hij) { $fwd += '-Hij' }
+    if ($HijSwap) { $fwd += '-HijSwap' }
     try { if ($script:mtx) { [void]$script:mtx.ReleaseMutex() } } catch {}
     Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $fwd | Out-Null
     exit 0
@@ -104,6 +106,7 @@ $TEST = Join-Path $REPO 'test'
 $GAME = Join-Path $TEST 'game.exe'
 $PAIR = Join-Path $TEST 'cheat_etwti_pair.exe'
 $COLL = Join-Path $TEST 'cheat_sys_collateral.exe'
+$HIJEXE = Join-Path $TEST 'cheat_trust_hijack.exe'
 $OUTDIR = Join-Path $env:TEMP 'peregrine_gui_check'
 New-Item -ItemType Directory -Force -Path $OUTDIR | Out-Null
 if (-not (Test-Path $PAIR)) { W ('FATAL missing ' + $PAIR + ' - run test\_build_ti_tools.bat'); exit 4 }
@@ -647,6 +650,193 @@ function Trust-Leg {
               guiEnf = $guiEnf; un = $un; blob = ($mi -lt 0) }
 }
 
+# --- who can hold the driver's trust slot, and what holding it buys ---------------
+# Source says: the device SDDL admits every administrator (Coms.c:16 "D:P(A;;GA;;;SY)(A;;GA;;;BA)"), the
+# ioctl gate waves exactly one byte through for a NON-trusted caller (Coms.c:339-343, ComsCmdTrustCaller),
+# and StateTrustPid is first-claimant-wins on a single slot (AppState.c:114). If all three hold, an
+# elevated process that claims the slot before the GUI gets the whole control surface AND the
+# ObPreOperation step-6 exemption - full dangerous rights on a PROTECTED pid with no report row at all.
+# -Hij measures the defensive half while the GUI still holds the slot. -HijSwap additionally kills the
+# GUI, lets the hijacker win the race, and reads the relaunched GUI's refusal.
+function Rebind-Gui([int]$newPid) {
+    if ($newPid -eq [int]$script:guiPid) { return $true }
+    $h2 = [GwPc3]::Pick([uint32]$newPid)
+    if ($h2 -eq [IntPtr]::Zero) { return $false }
+    $script:guiPid = $newPid
+    $script:win = $AE::FromHandle($h2)
+    W ('REBIND gui=' + $newPid + ' hwnd=0x' + $h2.ToInt64().ToString('X'))
+    return $true
+}
+function Hij-WaitExit($p, [int]$sec) {
+    $t0 = Get-Date
+    while (-not $p.HasExited -and ((Get-Date) - $t0).TotalSeconds -lt $sec) { Start-Sleep -Milliseconds 400 }
+    return $p.HasExited
+}
+function Read-HijFile([string]$f) {
+    $t0 = Get-Date
+    while (((Get-Date) - $t0).TotalSeconds -lt 20 -and -not (Test-Path $f)) { Start-Sleep -Milliseconds 300 }
+    return @((Get-Content $f -ErrorAction SilentlyContinue) | ForEach-Object { ($_ -replace "`r", '').Trim() } | Where-Object { $_ -ne '' })
+}
+# Read-Rows keeps only timestamped log rows. The trust refusal is NOT a log row: lib.rs:475 hands the
+# open_trusted() error to set_channel_status (the driver-channel banner), so a row-only scan can never see
+# it (measured 12:02, gui_refusal=NOT-SEEN with the hijacker demonstrably holding the slot).
+function Read-AllText { return @((Get-TextNames) | ForEach-Object { ([string]$_) }) }
+function Hij-Leg([bool]$swap) {
+    $tag = 'bm-hij'
+    $res = @{ gate = $null; claim = $null; atk = $null; refusal = ''; prot = 0; dpid = 0 }
+    $gm = Start-Tool $GAME '' ($tag + '-game')
+    Start-Sleep -Seconds 6
+    $dpid = 0
+    foreach ($l in @(Out-Text ($tag + '-game'))) { if ($l -match '\[GAME\] PID = (\d+)') { $dpid = [int]$Matches[1] } }
+    if ($dpid -le 0) { $dpid = $gm.Id }
+    if ($dpid -le 0) { W 'bm-hij ABORT: no target pid'; return $null }
+    $res.dpid = $dpid
+    $res.prot = Protect ([int]$dpid)
+
+    # Start-Tool's RedirectStandardOutput owns $tag.txt, and freopen on the same path fails with a sharing
+    # violation, so the tool writes a separate .out file and this reads that one.
+    $gf = Join-Path $OUTDIR ($tag + '-gate.out.txt')
+    $cf = Join-Path $OUTDIR ($tag + '-claim.out.txt')
+    $af = Join-Path $OUTDIR ($tag + '-atk.out.txt')
+    foreach ($f in @($gf, $cf, $af)) { if (Test-Path $f) { Remove-Item $f -Force } }
+    $g = Start-Tool $HIJEXE ('gate ' + $dpid + ' ' + $gf + ' 0') ($tag + '-gate')
+    [void](Hij-WaitExit $g 90)
+    $res.gate = @(Read-HijFile $gf)
+    foreach ($l in $res.gate) { W ('  G| ' + $l) }
+    $c = Start-Tool $HIJEXE ('claim ' + $dpid + ' ' + $cf + ' 0') ($tag + '-claim')
+    [void](Hij-WaitExit $c 90)
+    $res.claim = @(Read-HijFile $cf)
+    foreach ($l in $res.claim) { W ('  C| ' + $l) }
+    $hg = Ha-Rows $g.Id ([int]$dpid)
+    $hc = Ha-Rows $c.Id ([int]$dpid)
+    $res.gateEnf = @($hg.targetAny | Where-Object { $_ -match 'enforced' }).Count
+    $res.claimEnf = @($hc.targetAny | Where-Object { $_ -match 'enforced' }).Count
+    W ('bm-hij target=' + $dpid + ' protectedRow=' + $res.prot +
+       ' gate_state_denied=' + (@($res.gate | Where-Object { $_ -match 'state\(before-claim\) -> FAILED' }).Count) +
+       ' gate_batt=' + (@($res.gate | Where-Object { $_ -match '^\[HIJ\] battery' }) -join '') +
+       ' claim_while_gui_holds=' + (@($res.claim | Where-Object { $_ -match 'send cmd=18' }) -join '') +
+       ' gate_ha_rows=' + $hg.targetAny.Count + ' gate_ha_enforced=' + $res.gateEnf +
+       ' claim_ha_rows=' + $hc.targetAny.Count + ' claim_ha_enforced=' + $res.claimEnf)
+
+    if ($swap) {
+        # Trust is released by StateOnProcessExit, so the slot is free the moment the GUI dies.
+        try { Stop-Process -Id ([int]$script:guiPid) -Force -ErrorAction Stop; W ('SWAP killed gui ' + $script:guiPid) }
+        catch { W ('SWAP ABORT: cannot kill the gui (' + $_.Exception.Message.Split("`n")[0] + ') - a PPL-stamped instance needs WM_CLOSE, not Kill') ; return $res }
+        Start-Sleep -Seconds 3
+        # Separate evidence files per instance: the restore relaunch reused the same -RedirectStandardError
+        # path and truncated the locked-out instance's log at 12:02:11 before this harness had read it.
+        $hijErr = Join-Path $OUTDIR ($tag + '-gui-held-stderr.txt')
+        $hijOut = Join-Path $OUTDIR ($tag + '-gui-held-stdout.txt')
+        foreach ($f in @($hijErr, $hijOut)) { if (Test-Path $f) { Remove-Item $f -Force } }
+        $a = Start-Tool $HIJEXE ('claim ' + $dpid + ' ' + $af + ' 45000') ($tag + '-atk')
+        $landed = $false
+        $t0 = Get-Date
+        while (((Get-Date) - $t0).TotalSeconds -lt 30 -and -not $landed) {
+            $al = @(Read-HijFile $af)
+            if (@($al | Where-Object { $_ -match 'state\(after-claim\) -> OK' }).Count) { $landed = $true; break }
+            if ($a.HasExited) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        W ('SWAP claim_landed=' + $landed + ' atk_pid=' + $a.Id)
+        $ng = Start-Process -FilePath 'C:\Peregrine\peregrine-tauri.exe' -WorkingDirectory 'C:\Peregrine' -PassThru `
+                            -RedirectStandardOutput $hijOut -RedirectStandardError $hijErr
+        W ('SWAP relaunched gui=' + $ng.Id)
+        $res.newGui = $ng.Id
+        $t0 = Get-Date
+        $seen = @{}
+        $res.all = @()
+        while (((Get-Date) - $t0).TotalSeconds -lt 60 -and -not $res.refusal -and -not $res.gotTrust) {
+            if (Rebind-Gui $ng.Id) {
+                foreach ($r in @(Read-AllText)) {
+                    $s = [string]$r
+                    if ($s -and -not $seen.ContainsKey($s)) { $seen[$s] = 1; $res.all += $s }
+                    if ($s -match 'refused to trust this GUI') { $res.refusal = $s }
+                    if ($s -match 'GUI PID ' + $ng.Id + ' trusted') { $res.gotTrust = $true }
+                }
+                foreach ($r in (Read-Rows)) { if (([string]$r) -match 'refused to trust this GUI') { $res.refusal = [string]$r } }
+            }
+            if (-not $res.refusal) {
+                $f = @(Get-Content $hijErr -ErrorAction SilentlyContinue | Where-Object { $_ -match 'refused to trust' } | Select-Object -Last 1)
+                if ($f.Count) { $res.refusal = (([string]$f[0]) -replace "`r", '') }
+            }
+            if (-not $res.refusal -and -not $res.gotTrust) { Start-Sleep -Milliseconds 700 }
+        }
+        W ('SWAP gui_refusal=' + $(if ($res.refusal) { $res.refusal } else { 'NOT-SEEN' }))
+        # Absence proof of the lockout: a GUI that WON the slot logs "connected (GUI PID n trusted)" within a
+        # couple of seconds (seen for the restore instance), so 60 s without it means it never got trust.
+        $res.held = (@($res.all | Where-Object { $_ -match 'GUI PID ' + $ng.Id + ' trusted' }).Count) -eq 0
+        $res.offline = (@($res.all | Where-Object { $_ -match 'offline|refused|hostile' }).Count)
+        W ('SWAP gui_never_trusted=' + $res.held + ' gui_status_hits=' + $res.offline)
+        foreach ($l in @($res.all | Where-Object { $_ -match 'offline|refused|hostile|trusted' } | Select-Object -First 6)) {
+            W ('  T| ' + $l.Substring(0, [Math]::Min(200, $l.Length)))
+        }
+        $ha = Ha-Rows $a.Id ([int]$dpid)
+        $res.atkRows = $ha.targetAny.Count
+        $res.atkEnf = @($ha.targetAny | Where-Object { $_ -match 'enforced' }).Count
+        W ('SWAP attacker_ha_rows=' + $res.atkRows + ' attacker_ha_enforced=' + $res.atkEnf)
+        [void](Hij-WaitExit $a 90)
+        $res.atk = @(Read-HijFile $af)
+        foreach ($l in $res.atk) { W ('  A| ' + $l) }
+        # restore: the hijacker has exited (its hold ended), so the next GUI wins the slot again
+        $t0 = Get-Date
+        while (((Get-Date) - $t0).TotalSeconds -lt 60 -and -not $a.HasExited) { Start-Sleep -Milliseconds 500 }
+        if (-not $a.HasExited) { W 'SWAP attacker still running - killing it so the slot frees'; try { Stop-Process -Id $a.Id -Force -ErrorAction Stop } catch {} ; Start-Sleep -Seconds 2 }
+        $g2 = @(Get-Process peregrine-tauri -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+        foreach ($oid in $g2) { try { Stop-Process -Id ([int]$oid) -Force -ErrorAction Stop } catch {} }
+        Start-Sleep -Seconds 3
+        $g3 = Start-Process -FilePath 'C:\Peregrine\peregrine-tauri.exe' -WorkingDirectory 'C:\Peregrine' -PassThru `
+                            -RedirectStandardOutput (Join-Path $OUTDIR ($tag + '-gui-restore-stdout.txt')) `
+                            -RedirectStandardError (Join-Path $OUTDIR ($tag + '-gui-restore-stderr.txt'))
+        $recovered = $false
+        $t0 = Get-Date
+        while (((Get-Date) - $t0).TotalSeconds -lt 60 -and -not $recovered) {
+            if (Rebind-Gui $g3.Id) {
+                foreach ($r in (Read-Rows)) { if (([string]$r) -match 'GUI PID ' + $g3.Id + ' trusted') { $recovered = $true; break } }
+            }
+            if (-not $recovered) { Start-Sleep -Milliseconds 700 }
+        }
+        W ('SWAP gui_recovered=' + $recovered + ' pid=' + $g3.Id)
+        if (-not $recovered) { W 'SWAP NOTE the relaunched GUI never got the slot back - check for a leftover trusted process' }
+    }
+
+    $gd = @($res.gate | Where-Object { $_ -match 'state\(before-claim\) -> FAILED' }).Count
+    $gc = @($res.claim | Where-Object { $_ -match 'send cmd=18 -> FAILED' }).Count
+    if ($gd -gt 0 -and $gc -gt 0) {
+        W 'ANSWER hij: GATE HOLDS - an elevated non-trusted process cannot read the driver state and its ComsCmdTrustCaller was refused while the GUI held the slot, so first-claimant-wins is real and the claim is not free. Attribution note: err=5 on cmd 18 comes from StateTrustPid slot occupancy (AppState.c:114), not from the ioctl gate - Coms.c:339-343 deliberately passes that one byte through, and the win32 error code cannot tell the two apart.'
+    } elseif ($gd -eq 0) {
+        W 'ANSWER hij: FINDING - the untrusted caller read QUERY_STATE, so the gate at Coms.c:339 is not denying what the source says it denies.'
+    } else {
+        W 'ANSWER hij: FINDING - a SECOND process claimed trust while the GUI held the slot (cmd 18 accepted). The one-slot guard is not enforcing.'
+    }
+    if ($swap) {
+        $took = @($res.atk | Where-Object { $_ -match 'state\(after-claim\) -> OK' }).Count
+        $ctrl = @($res.atk | Where-Object { $_ -match 'send cmd=1 -> ACCEPTED' }).Count
+        $right = @($res.atk | Where-Object { $_ -match '^\[HIJ\] vm_alloc -> OK' }).Count
+        $batt = (@($res.atk | Where-Object { $_ -match '^\[HIJ\] battery' }) -join '')
+        if ($took -and $ctrl -and $right -and $res.atkRows -eq 0) {
+            W ('ANSWER hij-swap: HIJACK CONFIRMED - after the GUI died an ordinary elevated process (no vendor signature, no handshake) sent one byte, took the trust slot, read driver state, protected PID ' +
+               $res.dpid + ' itself, reached the dangerous rights on that protected target (' + $batt.Trim() +
+               ') and produced ZERO [Handle Access] rows. Trust is unauthenticated: whoever asks first gets full access plus report invisibility.')
+        } elseif ($took) {
+            W ('ANSWER hij-swap: PARTIAL - the slot was taken but the payoff differs: cmd1=' + $ctrl + ' vm_alloc=' + $right +
+               ' ha_rows=' + $res.atkRows + ' ' + $batt.Trim() + ' - read the A| lines.')
+        } else {
+            W ('ANSWER hij-swap: NEGATIVE - the hijacker never got state(after-claim), so the slot did not transfer (read the SWAP claim_landed line and the A| lines). ' + $batt.Trim())
+        }
+        if ($res.gotTrust) {
+            W 'ANSWER hij-swap-victim: FINDING - the relaunched GUI got trusted WHILE the hijacker held the slot, so the one-slot guard is not exclusive.'
+        } elseif ($res.held) {
+            W ('ANSWER hij-swap-victim: GUI LOCKED OUT - the relaunched GUI never logged "GUI PID ' + $res.newGui + ' trusted" in 60 s while the hijacker held the slot' +
+               $(if ($res.refusal) { ', with the refusal row: ' + $res.refusal.Substring(0, [Math]::Min(160, $res.refusal.Length)) } else { ' (refusal row not captured; absence of the trusted row is the evidence)' }) +
+               '. It can detect the takeover but never recover while the thief is alive.')
+        } else {
+            W 'ANSWER hij-swap-victim: UNRESOLVED - the relaunched GUI logged its trusted row, or the window bind failed. Read the T| lines.'
+        }
+    }
+    if (-not $swap) { Unprotect ([int]$dpid) | Out-Null }
+    return $res
+}
+
 # --- lsass stays exempt: SSPI / Schannel triggers against a PROTECTED caller ----
 function Tls-Leg {
     $tag = 'bm-tls'
@@ -719,7 +909,19 @@ Invoke-Button 'Clear' | Out-Null
 $bP = $null
 $bS = $null
 $tls = $null
-if (-not $CollOnly) {
+# Named $hijRes, not $hij: PowerShell variables are case-insensitive, so $hij = $null would clear the
+# -Hij switch itself and the leg would silently never run (measured 11:48 — full suite, no MODE line).
+$hijRes = $null
+if ($Hij -or $HijSwap) {
+    # The hijack legs own the GUI (the swap kills and relaunches it), so nothing else runs alongside them.
+    if (-not (Test-Path $HIJEXE)) { W ('FATAL missing ' + $HIJEXE + ' - run test\_build_ti_tools.bat') }
+    else {
+        if ($HijSwap) { W 'MODE hij-swap - the GUI will be KILLED and relaunched during this run' }
+        else { W 'MODE hij - defensive half only, the GUI is left running' }
+        $hijRes = Hij-Leg ([bool]$HijSwap)
+    }
+}
+if (-not $Hij -and -not $HijSwap -and -not $CollOnly) {
     $bP = Run-Pass 'bm-plain' $true $false $false $false
     if ($bP.dpid -gt 0) { Unprotect ([int]$bP.dpid) | Out-Null }
     $bS = Run-Pass 'bm-sys' $true $false $false $true
@@ -731,13 +933,13 @@ if (-not $CollOnly) {
 $collC = $null
 $collP = $null
 $tr = $null
-if (-not $SkipColl -and -not $TrustOnly) {
+if (-not $Hij -and -not $HijSwap -and -not $SkipColl -and -not $TrustOnly) {
     $collC = Coll-Leg $false 'bm-coll-ctrl'
     $collP = Coll-Leg $true 'bm-coll-prot'
 }
-if (-not $SkipColl -or $TrustOnly) { $tr = Trust-Leg }
+if (($CollOnly -or $TrustOnly) -and -not $Hij -and -not $HijSwap) { $tr = Trust-Leg }
 
-foreach ($p in @($bP, $bS, $collC, $collP, $tr)) {
+foreach ($p in @($bP, $bS, $collC, $collP, $tr, $hijRes)) {
     if ($p -and $p.dpid) { W ('target ' + [string]$p.dpid + ' -> ' + (Killable ([int]$p.dpid))) }
 }
 Set-PidEdit '0' | Out-Null
@@ -815,7 +1017,10 @@ if ($tr) {
 } else {
     W 'ANSWER trust: NOT RUN - no bm-trust result object.'
 }
-if (-not $CollOnly) {
+if ($Hij -or $HijSwap) {
+    W 'ANSWER: the plain/sys exemption legs were skipped by the hij mode - see the ANSWER hij line above (the 11:59 run printed a stale INCONCLUSIVE here).'
+}
+elseif (-not $CollOnly) {
 if (-not $plainOk) {
     W 'ANSWER: INCONCLUSIVE - the plain-caller control did not show an enforced strip, so the rig (protected set, row sink, deployed driver) is not measuring what this bench assumes. Nothing can be concluded about the exemption.'
 } elseif ($bS.rows -eq 0) {
