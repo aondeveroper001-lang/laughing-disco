@@ -1,15 +1,12 @@
-# Control experiment for the ETW-TI lane. The hist pass proved that a full external cheat run
-# (VirtualAllocEx/WriteProcessMemory/ReadProcessMemory/VirtualProtectEx/Suspend/Resume) against a
-# plain target produced ZERO remote-scope TI records, while the consumer was healthy (2361 records,
-# ProcessTrace returned 0) and unrelated system traffic DID arrive as QUEUEAPC_REMOTE. The standing
-# explanation is that the kernel only instruments cross-process TI operations against a target that
-# is a real Windows protected process. This script tests that directly: two targets that are PPL
-# (the GUI's own pid, already stamped by start_etw_ti, and a fresh dummy stamped through the UI) and
-# reports whether any REMOTE/SUSPEND keyword names them.
+﻿# ETW-TI item 8 leg: is a PPL-stamped target that is *reachable* any more interesting to the TI
+# provider than a plain one? Three legs in one trace window - caller and target both stamped (pair),
+# target stamped alone (the old control, unreachable), and nothing stamped (baseline). Drives the GUI
+# over UIA, so it needs the instrumented GUI and a driver with cmd 19; a preflight stamps one dummy
+# and clears it first. Log: local_setup/etw_pair_leg_log.txt. Elevated, self-relaunching.
 param([string]$ErrLog = 'C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\local_setup\test2_stderr.txt', [string]$GuiPid)
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$log = Join-Path $PSScriptRoot 'etw_audit_leg_log.txt'
+$log = Join-Path $PSScriptRoot 'etw_pair_leg_log.txt'
 Set-Content -Path $log -Value '' -Encoding UTF8
 function W($m) { Add-Content -Path $log -Value ([string]$m) -Encoding UTF8 }
 
@@ -187,71 +184,137 @@ function BtnNames {
     return $n
 }
 
-# --- item 8: does an audit-mode PPL stamp give the TI lane anything the enforce-mode stamp and the
-# Peregrine handle strip do not? Three fresh dummy targets inside one trace window: audit stamp
-# (kernel logs instead of blocking), enforce stamp (what start_etw_ti does to itself), no stamp.
+
 if ((@(BtnNames) -contains 'ETW stop') -and (@(BtnNames) -notcontains 'ETW-TI')) {
     W 'live session found — stopping it'
     Invoke-Button 'ETW stop' | Out-Null
-    Wait-Log 'audit-prestop' 25 | Out-Null
+    Wait-Log 'pair-prestop' 25 | Out-Null
     Start-Sleep -Seconds 3
 }
-$base = @(Get-Content $ErrLog -ErrorAction SilentlyContinue).Count
+
+# --- item 8: does stamping a target PPL give the TI lane anything the handle strip does not
+# already? The audit-mode idea is closed without an experiment: on 26200 RtlTestProtectedAccess
+# reads the protection byte only as &7 (type) and >>4 (signer), so bit 3 never enters the decision,
+# and the one bypass in the deny path (qword_140F04D18) has three Data_Read xrefs and no writer
+# inside ntoskrnl. An audit stamp is an enforce stamp. The prior control leg already showed the
+# enforce stamp alone is worthless for this question - cheat_etwti got OpenProcess failed: 5.
+#
+# What is reachable is a PAIR. From the kernel tables read out of ntoskrnl 26200:
+# RtlProtectedAccess[callerSigner].dword0 is a signer bitmask, entry 3 (Antimalware) = 0x108 = bits
+# 3|8, so an Antimalware caller is compatible with an Antimalware target; the neighbouring access
+# word 0x000FC7FE keeps VM_OPERATION|VM_READ|VM_WRITE and drops TERMINATE(0x1),
+# QUERY_INFORMATION(0x400) and SUSPEND_RESUME(0x800).
+# So this leg stamps the tool AND the dummy as Antimalware-PPL-Light through the UI, probes every
+# right on its own so the mask is measured instead of assumed, and counts the TI rows naming the
+# pair. Two controls ride along: enforce-stamp-target-only, and no stamp at all.
+#
+# Needs the 2026-12-28 driver: the preflight below proves cmd 19 lifts a stamp, because if it does
+# not, every stamped process in this script - including the GUI itself, which start_etw_ti stamps -
+# survives the run and the session ends in a reboot.
+$PAIR = Join-Path $TEST 'cheat_etwti_pair.exe'
+if (-not (Test-Path $PAIR)) { W ('FATAL missing ' + $PAIR + ' - run test\_build_ti_tools.bat'); exit 4 }
+$HOLD = 15000
+
+function Pair-Rows([int]$caller, [int]$target, [int]$skip) {
+    $rows = @(Etw-Err ('^\[EtwTi\] REMOTE .*caller=' + $caller + ' target=' + $target) 100000)
+    if ($skip -gt 0) { $rows = @($rows | Select-Object -Skip $skip) }
+    return ,$rows
+}
+function Clear-Stamp([int]$p, [string]$label) {
+    Set-PidEdit ([string]$p) | Out-Null
+    Invoke-Button 'PPL off' | Out-Null
+    Wait-Log $label 15 | Out-Null
+}
+function Killable([int]$p) {
+    $q = Get-Process -Id $p -ErrorAction SilentlyContinue
+    if (-not $q) { return 'gone' }
+    try { $q.Kill(); $q.WaitForExit(4000) | Out-Null; return 'killed' } catch { return 'REFUSED: ' + $_.Exception.Message.Split("`n")[0] }
+}
+
+# --- preflight: prove the deployed driver has ComsCmdClearPpl before the trace stamps anything that
+# matters. Worst case here is one unkillable test\game.exe dummy; the GUI only gets stamped below.
+$pf = Start-Tool $GAME '' 'pair-pf-game'
+Start-Sleep -Seconds 5
+Set-PidEdit ([string]$pf.Id) | Out-Null
+Invoke-Button 'PPL' | Out-Null
+$w = Wait-Log 'pair-pf-stamp' 20
+W ('preflight stamp rows=' + @($w | Where-Object { $_ -match ('\[PPL\] set PID ' + $pf.Id) }).Count)
+Clear-Stamp ([int]$pf.Id) 'pair-pf-clear'
+Start-Sleep -Seconds 1
+$pfKill = Killable $pf.Id
+W ('preflight after clear: ' + $pfKill)
+if ($pfKill -ne 'killed') {
+    W 'ABORT: the deployed driver cannot lift a stamp (no cmd 19). Run deploy_peregrine_20261228.ps1 + reboot first - this leg would leave an unkillable GUI.'
+    exit 5
+}
+W 'preflight OK - cmd 19 works, stamps are reversible'
+
+# --- start the trace (this also stamps the GUI itself, which is what the TI provider wants)
 Invoke-Button 'ETW-TI' | Out-Null
-$s = Wait-Log 'audit-start' 25
-if (-not @($s | Where-Object { $_ -match 'ETW-TI started' }).Count) { W 'ABORT trace did not start'; exit 4 }
+$s = Wait-Log 'pair-start' 25
+if (-not @($s | Where-Object { $_ -match 'ETW-TI started' }).Count) { W 'ABORT trace did not start'; exit 6 }
 
-$PY = (Get-Command python -ErrorAction SilentlyContinue).Source
-if (-not $PY) { $PY = 'py' }
-W ('stamp python=' + $PY)
-$script:used = @()
-function New-Target([string]$tag) {
-    Start-Tool $GAME '' $tag | Out-Null
-    Start-Sleep -Seconds 8
-    $p = @(Get-Process game -ErrorAction SilentlyContinue | Where-Object { $script:used -notcontains [int]$_.Id } | Sort-Object Id)
-    if (-not $p.Count) { W ('ABORT no fresh game.exe for ' + $tag); exit 5 }
-    $id = [int]$p[0].Id
-    $script:used += $id
-    W ('target ' + $tag + ' pid=' + $id)
-    return $id
+function Run-Leg([string]$tag, [bool]$stampTarget, [bool]$stampTool) {
+    $gm = Start-Tool $GAME '' ($tag + '-game')
+    Start-Sleep -Seconds 6
+    $dpid = 0
+    foreach ($l in @(Out-Text ($tag + '-game'))) { if ($l -match '\[GAME\] PID = (\d+)') { $dpid = [int]$Matches[1] } }
+    if ($dpid -le 0) { $dpid = $gm.Id }
+    $dtid = 0
+    try { $dtid = [int](@((Get-Process -Id $dpid -ErrorAction SilentlyContinue).Threads)[0].Id) } catch {}
+    W ($tag + ' dummy pid=' + $dpid + ' tid=' + $dtid + ' stampTarget=' + $stampTarget + ' stampTool=' + $stampTool)
+    if ($stampTarget) {
+        Set-PidEdit ([string]$dpid) | Out-Null
+        Invoke-Button 'PPL' | Out-Null
+        Wait-Log ($tag + '-stampT') 20 | Out-Null
+    }
+    $tl = Start-Tool $PAIR ("$dpid $HOLD $dtid") ($tag + '-tool')
+    if ($stampTool) {
+        Start-Sleep -Milliseconds 500
+        Set-PidEdit ([string]$tl.Id) | Out-Null
+        Invoke-Button 'PPL' | Out-Null
+        Wait-Log ($tag + '-stampC') 20 | Out-Null
+    }
+    $mark = @(Pair-Rows $tl.Id $dpid 0).Count
+    $gone = $false
+    try { $gone = $tl.WaitForExit([int](($HOLD / 1000) + 50)) } catch {}
+    $rows = @(Pair-Rows $tl.Id $dpid $mark)
+    $tout = @(Out-Text ($tag + '-tool'))
+    $okOpens = @($tout | Where-Object { $_ -match 'open .*-> OK' }).Count
+    $allocOk = @($tout | Where-Object { $_ -match 'VirtualAllocEx RWX -> OK' }).Count
+    $ctxOk = @($tout | Where-Object { $_ -match 'SetThreadContext -> OK' }).Count
+    W ($tag + ' toolExited=' + $gone + ' opensOK=' + $okOpens + ' allocOK=' + $allocOk + ' setctxOK=' + $ctxOk + ' TI_PAIR_ROWS=' + $rows.Count)
+    foreach ($l in $tout) { W ('  T| ' + $l) }
+    foreach ($l in $rows) { W ('  MINE| ' + $l) }
+    return @{ dpid = $dpid; tl = $tl; gm = $gm; rows = $rows.Count; opens = $okOpens }
 }
-function Stamp([string]$mode, [int]$tpid) {
-    $o = @(& $PY -I (Join-Path $PSScriptRoot 'ppl_audit_stamp.py') $mode $tpid 2>&1)
-    foreach ($l in $o) { W ('  STAMP| ' + $l) }
-    return @($o | Where-Object { $_ -match ('set-ppl pid=' + $tpid) } | Select-Object -First 1)
-}
-$RWX = Join-Path $TEST 'cheat_etwti_rwx.exe'
 
-$tA = New-Target 'audit-gameA'
-$stampA = Stamp 'audit' $tA
-$a = Start-Tool $RWX ([string]$tA) 'audit-a'
-Start-Sleep -Seconds 10
-W ('  T| ' + ((Out-Text 'audit-a') -join ' / '))
-$nA = Dump-Remote 'LEG A audit stamp' $a.Id $tA
+$P = Run-Leg 'pair-P' $true  $true
+$E = Run-Leg 'pair-E' $true  $false
+$C = Run-Leg 'pair-C' $false $false
 
-$tB = New-Target 'audit-gameB'
-$stampB = Stamp 'set' $tB
-$b = Start-Tool $RWX ([string]$tB) 'audit-b'
-Start-Sleep -Seconds 10
-W ('  T| ' + ((Out-Text 'audit-b') -join ' / '))
-$nB = Dump-Remote 'LEG B enforce stamp' $b.Id $tB
-
-$tC = New-Target 'audit-gameC'
-$c = Start-Tool $RWX ([string]$tC) 'audit-c'
-Start-Sleep -Seconds 10
-W ('  T| ' + ((Out-Text 'audit-c') -join ' / '))
-$nC = Dump-Remote 'LEG C no stamp' $c.Id $tC
-
-foreach ($t in @($tA, $tB, $tC)) { Stamp 'clear' $t | Out-Null }
-
+# --- stop the trace; the stop path clears the GUI's own stamp through cmd 19
 Invoke-Button 'ETW stop' | Out-Null
-Wait-Log 'audit-stop' 25 | Out-Null
-foreach ($l in @(Etw-Err 'ProcessTrace returned' 1)) { W ('  ERR| ' + $l) }
-foreach ($l in @(Etw-Err '^\[EtwTi\] key ' 20)) { W ('  HIST| ' + $l) }
-W ('STAMPS A=' + ($stampA -join '') + ' | B=' + ($stampB -join ''))
-W ('VERDICT A audit rows=' + $nA + ' | B enforce rows=' + $nB + ' | C plain rows=' + $nC)
-foreach ($t in @($a, $b, $c)) { try { if (-not $t.HasExited) { [void]$t.Kill() } } catch {} }
-foreach ($t in @(Get-Process game -ErrorAction SilentlyContinue | Where-Object { $script:used -contains [int]$_.Id })) {
-    try { $t.Kill(); W ('cleaned target pid=' + $t.Id) } catch { W ('target kill fail pid=' + $t.Id) }
+$st = Wait-Log 'pair-stop' 25
+foreach ($l in @($st | Where-Object { $_ -match 'ETW-TI' })) { W ('  STOP| ' + $l) }
+foreach ($l in @(Etw-Err 'ProcessTrace returned' 3)) { W ('  ERR| ' + $l) }
+foreach ($l in @(Etw-Err '^\[EtwTi\] key ' 40)) { W ('  HIST| ' + $l) }
+
+# --- release every stamp, then take the processes down
+foreach ($leg in @($P, $E, $C)) {
+    if ($leg.dpid -gt 0) { Clear-Stamp ([int]$leg.dpid) ('pair-clear-' + $leg.dpid) }
 }
-W 'audit leg done'
+foreach ($leg in @($P, $E, $C)) {
+    W ([string]$leg.dpid + ' dummy -> ' + (Killable $leg.dpid))
+    try { if (-not $leg.tl.HasExited) { $leg.tl.Kill(); W ('tool ' + $leg.tl.Id + ' killed') } } catch { W ('tool stuck ' + $leg.tl.Id) }
+}
+
+W ('VERDICT P pair rows=' + $P.rows + ' opens=' + $P.opens + ' | E target-only rows=' + $E.rows + ' opens=' + $E.opens + ' | C plain rows=' + $C.rows + ' opens=' + $C.opens)
+if ($P.rows -gt 0) {
+    W 'ANSWER: a PPL-stamped target that is reachable DOES emit remote TI records - the stamp buys the TI lane something.'
+} elseif ($P.opens -gt 0) {
+    W 'ANSWER: the pair opened and the ops ran, yet zero remote TI records - target protection is not what gates the TI emit lane.'
+} else {
+    W 'ANSWER: the pair never opened - the pairing table read from ntoskrnl does not survive the real access check; item 8 stays closed.'
+}
+W 'pair leg done'

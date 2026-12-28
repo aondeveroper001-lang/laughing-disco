@@ -1,6 +1,8 @@
 # Drives the PPL stamp commands straight at the device so the audit-mode question gets answered
 # without a GUI button: cmd 4 = SetPpl with an optional flag word after the HANDLE-sized PID
-# (bit0 = stamp PsProtectedType*Audit* instead of enforcing), cmd 19 = ClearPpl.
+# (bit0 -> PS_PROTECTION bit 3, the "audit" flag), cmd 19 = ClearPpl.
+# On 26200 that bit is inert in the access check (RtlTestProtectedAccess masks the byte &7 and >>4),
+# so `audit` and `set` deny identically - this script is how that is shown rather than asserted.
 # An old deployed driver that has no cmd 19 shows it as a non-zero err here, not as a wrong answer.
 import ctypes, ctypes.wintypes as wt, json, sys
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')

@@ -74,6 +74,24 @@ L ('after clear, kill reports: ' + $after)
 $exited = $false
 try { $exited = $d.WaitForExit(5000) } catch {}
 L ('exited=' + $exited + ' alive=' + [bool](Get-Process -Id $d.Id -ErrorAction SilentlyContinue))
-if ($exited) { L 'VERDICT: cmd 19 works - ComsCmdClearPpl is live in the deployed image' ; exit 0 }
-L 'VERDICT: FAIL - the process is still unkillable. Deployed image predates cmd 19 (or the stamp landed elsewhere).'
+if ($exited) { L 'VERDICT cmd 19: works - ComsCmdClearPpl is live in the deployed image' }
+else { L 'VERDICT cmd 19: FAIL - the process is still unkillable. Deployed image predates cmd 19 (or the stamp landed elsewhere).' }
+
+# Audit bit: the static read of ntoskrnl 26200 says bit 3 of the protection byte is never tested
+# (RtlTestProtectedAccess masks &7 and >>4 only), so an audit stamp must deny exactly like an enforce
+# stamp. This is the empirical half of that claim; gui_etw_pair_leg.ps1 drops LEG A because of it.
+$d2 = Start-Process -FilePath $dummy -WindowStyle Hidden -PassThru
+Start-Sleep -Seconds 3
+L ('audit dummy pid=' + $d2.Id)
+foreach ($l in @(& $PY -I $stamp audit $d2.Id 2>&1)) { L ('  AUDIT| ' + $l) }
+Start-Sleep -Seconds 2
+$auditTry = [PeregrineVerify]::Try($d2.Id)
+L ('audit stamp in force, kill reports: ' + $auditTry + '  (open_err=5 == bit 3 is inert, audit == enforce)')
+foreach ($l in @(& $PY -I $stamp clear $d2.Id 2>&1)) { L ('  CLEAR| ' + $l) }
+Start-Sleep -Seconds 1
+L ('after clear: ' + [PeregrineVerify]::Try($d2.Id))
+try { if (-not $d2.WaitForExit(5000)) { [void]$d2.Kill() } } catch {}
+
+if ($exited) { L 'VERDICT: deploy is good'; exit 0 }
+L 'VERDICT: FAIL - see the cmd 19 line above.'
 exit 8

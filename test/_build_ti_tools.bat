@@ -7,6 +7,8 @@ cl /nologo /O2 cheat_etwti.c /Fe:cheat_etwti.exe
 if errorlevel 1 (echo FAIL etwti & exit /b 1)
 cl /nologo /O2 cheat_etwti_rwx.c /Fe:cheat_etwti_rwx.exe
 if errorlevel 1 (echo FAIL etwti_rwx & exit /b 1)
+cl /nologo /O2 cheat_etwti_pair.c /Fe:cheat_etwti_pair.exe
+if errorlevel 1 (echo FAIL etwti_pair & exit /b 1)
 cl /nologo /O2 cheat_hwbp.c /Fe:cheat_hwbp.exe
 if errorlevel 1 (echo FAIL hwbp & exit /b 1)
 echo TI_TOOLS_BUILT
