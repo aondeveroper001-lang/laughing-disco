@@ -578,10 +578,12 @@ unsafe extern "system" fn trace_callback(record: *mut EVENT_RECORD) {
     // Every remote-classified record, not a sample: the whole question is whether the kernel-side
     // TI keywords (write/read/suspend/setctx against another process) reach this callback at all,
     // and with which caller/target. The first-12 sample never answers it — the head of the stream is
-    // local-alloc traffic. Capped so a busy box cannot fill the capture file.
+    // local-alloc traffic. 64 was too small as well: steamwebhelper suspended its own threads 64
+    // times in two and a half minutes and pushed the record under test past the cap, so a pair that
+    // the frontend clearly received never reached the capture file (measured 2026-12-28 08:37).
     if scope == "remote" {
         let n = TI_REMOTE_LOG.fetch_add(1, Ordering::Relaxed) + 1;
-        if n <= 64 || n % 100 == 0 {
+        if n <= 5000 || n % 500 == 0 {
             eprintln!(
                 "[EtwTi] REMOTE #{n} {event_type} caller={} target={} base=0x{:x} prot=0x{:x} \
                  last=0x{:x} kw=0x{:x} id={event_id} task={task} tdh={}",

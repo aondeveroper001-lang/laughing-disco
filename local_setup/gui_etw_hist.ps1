@@ -290,11 +290,18 @@ function Etw-Err([string]$re, [int]$last) {
 }
 function Key-Rows() { return @(Etw-Err '^\[EtwTi\] key ' 200) }
 function New-Key-Rows() { return @(Etw-Err 'EtwTi. new key' 200) }
-function Remote-Rows() { return @(Etw-Err '^\[EtwTi\] (REMOTE|rate-dropped) ' 90) }
+# No tail cap: a box running steamwebhelper puts ~65 SUSPEND/RESUME rows through the TI callback in
+# minutes, and a 90-line window silently drops the rows this check is about.
+function Remote-Rows() { return @(Etw-Err '^\[EtwTi\] (REMOTE|rate-dropped) ' 100000) }
 
 W ('gui pid=' + $script:guiPid + '  stderr lines=' + @(Get-Content $ERRLOG -ErrorAction SilentlyContinue).Count)
 # The capture file names its own owner in the first line the GUI writes. If it disagrees with the
 # window being clicked, every histogram number below is from some other process's session.
+# The console is the only place the frontend renders a TI row. Mark-then-sleep loses rows that land
+# during the cheat run, so every UI-side check scans the whole visible log and diffs the counts.
+function Ui-TargetRows([int]$targetPid) {
+    return @(Get-LogEntries | Where-Object { $_ -match ('\[ETW-TI\].*(\(' + $targetPid + '\)|PID ' + $targetPid + '$|PID ' + $targetPid + ' )') })
+}
 $owner = @(Etw-Err 'Running elevated, PID=(\d+)' 1)
 $owned = ($owner.Count -gt 0 -and $owner[0] -match ('PID=' + $script:guiPid))
 CheckIf 'the stderr capture belongs to the driven GUI' $owned $(if ($owner.Count) { "(file says '$($owner[0])', window is pid $($script:guiPid))" } else { '(no [DBG] PID line in it)' })
@@ -308,7 +315,7 @@ Start-Sleep -Seconds 2
 foreach ($m in @(New-Key-Rows)) { W ('  ERR| ' + $m) }
 foreach ($m in @(Etw-Err 'EtwTi. record #1 |EtwTi. ProcessTrace returned' 3)) { W ('  ERR| ' + $m) }
 
-W '=== step H: bare target, no protection (frontend filter should swallow the rows) ==='
+W '=== step H: bare target, no protection (remote rows render as info whatever the target) ==='
 foreach ($n in @('game', 'cheat_hwbp', 'cheat_etwti', 'cheat_shellcode')) { foreach ($q in @(Get-Process $n -ErrorAction SilentlyContinue)) { Kill-Pid $q.Id } }
 Start-Tool $GAME '' 'e2-game' | Out-Null
 $gi = Wait-GameInfo 'e2-game' 30
@@ -316,22 +323,29 @@ $g0 = $gi.pid
 W ('dummy game.exe pid=' + $g0)
 if ($g0 -eq 0) { W 'FATAL no game pid'; exit 3 }
 $TE = Join-Path $TEST 'cheat_etwti.exe'
+# Mark BEFORE the run: the TI rows land in the console while the tool is working, and a Mark after the
+# sleep discards exactly them.
+Mark
+$base0 = @(Ui-TargetRows $g0).Count
 $th1 = Start-Tool $TE ([string]$g0) 'e2-titool'
 Start-Sleep -Seconds 10
 foreach ($l in @(((Out-Text 'e2-titool') -split "`r?`n") | Where-Object { $_ -match '/8' } | Select-Object -First 9)) { W ('  T| ' + $l) }
-Mark
 $h1 = Wait-Log '\[ETW-TI\]' 10 'e2-ui-bare'
-$u1 = @($h1 | Where-Object { $_ -match '\[ETW-TI\]' })
+$u1 = @(@(Ui-TargetRows $g0) | Select-Object -Skip $base0)
 W ('UI [ETW-TI] rows with an UNPROTECTED target=' + $u1.Count)
+for ($z = 0; $z -lt [Math]::Min(12, $u1.Count); $z++) { W ('   ETW|[' + $z + '] ' + [string]$u1[$z]) }
 W '--- distinct record keys seen so far ---'
 foreach ($m in @(New-Key-Rows)) { W ('  KEY| ' + $m) }
 # Caller pid is the cheat, not the game: this is the row that proves whether the OS raised a
 # remote-scope record for these specific operations at all.
 W ('--- remote-scope records (bare leg, cheat pid=' + $th1.Id + ' target pid=' + $g0 + ') ---')
+$bare = @()
 foreach ($m in @(Remote-Rows)) {
-    $mine = ($m -match ('caller=' + $th1.Id + ' ')) -or ($m -match ('target=' + $g0 + ' '))
+    $mine = ($m -match ('caller=' + $th1.Id + ' target=' + $g0 + ' '))
+    if ($mine) { $bare += $m }
     W ('  REM| ' + $(if ($mine) { 'OUR-CHEAT ' } else { 'other     ' }) + $m)
 }
+$script:ourRemBare = $bare.Count
 
 W '=== step I: protect the target, repeat the same cheat ==='
 Set-PidEdit ([string]$g0) | Out-Null
@@ -342,21 +356,23 @@ foreach ($m in ($g2 | Select-Object -First 3)) { W ('   LOG| ' + $m) }
 $st = @(Get-Static)
 foreach ($s in ($st | Where-Object { $_ -match 'Protected' } | Select-Object -First 2)) { W ('  STA| ' + $s) }
 CheckIf 'target is in the protected set' (@($st | Where-Object { $_ -match ('Protected:.*' + $g0) }).Count -gt 0) "(pid $g0)"
+Mark
+$base1 = @(Ui-TargetRows $g0).Count
 Start-Tool $TE ([string]$g0) 'e2-titool2' | Out-Null
 $th2 = @(Get-Process cheat_etwti -ErrorAction SilentlyContinue | Sort-Object Id -Descending | Select-Object -First 1)
 Start-Sleep -Seconds 10
 foreach ($l in @(((Out-Text 'e2-titool2') -split "`r?`n") | Where-Object { $_ -match '/8' } | Select-Object -First 9)) { W ('  T| ' + $l) }
-Mark
 $h2 = Wait-Log '\[ETW-TI\]' 15 'e2-ui-prot'
-$u2 = @($h2 | Where-Object { $_ -match '\[ETW-TI\]' })
+$u2 = @(@(Ui-TargetRows $g0) | Select-Object -Skip $base1)
 W ('UI [ETW-TI] rows with a PROTECTED target=' + $u2.Count)
-foreach ($m in ($u2 | Select-Object -First 12)) { W ('   ETW| ' + $m) }
+foreach ($m in ($u2 | Select-Object -First 12)) { W ('   ETW2| ' + $m) }
 $rem = @($u2 | Where-Object { $_ -match 'REMOTE|SUSPEND|SETCTX|WriteVirtualMemory|SetThreadContext' })
 W ('remote-flavoured UI rows=' + $rem.Count)
 W ('--- remote-scope records (protected leg, cheat pid=' + $(if ($th2) { $th2.Id } else { '?' }) + ' target pid=' + $g0 + ') ---')
 $ours = @()
 foreach ($m in @(Remote-Rows)) {
-    $mine = ($m -match ('target=' + $g0 + ' ')) -or ($th2 -and ($m -match ('caller=' + $th2.Id + ' ')))
+    # Caller only: the bare leg's rows name the SAME target pid, so a target match would count them here.
+    $mine = ($th2 -and ($m -match ('caller=' + $th2.Id + ' ')))
     if ($mine) { $ours += $m }
     W ('  REM| ' + $(if ($mine) { 'OUR-CHEAT ' } else { 'other     ' }) + $m)
 }
@@ -384,8 +400,13 @@ W ('records delivered to the callback this session=' + $recTot + ' remote-scope=
 CheckIf 'the callback received TI records' ($recTot -gt 0) "(total $recTot)"
 # The strict one: a remote record naming OUR cheat as caller and OUR target as target. The keyword
 # rows above can be satisfied by unrelated system traffic, which proves nothing about this lane.
-CheckIf 'our remote operations reached the TI callback' ($script:ourRem -gt 0) "(rows $script:ourRem, remote total $remTot)"
-CheckIf 'UI surfaced ETW-TI rows for the protected target' ($u2.Count -gt 0) "(rows $($u2.Count))"
+CheckIf 'our remote operations reached the TI callback' ($script:ourRemBare -gt 0) "(bare rows $script:ourRemBare, remote total $remTot)"
+Note ('protected-leg rows naming our second cheat=' + $script:ourRem + ' (0 is the handle strip working: no handle, no remote record)')
+# The UI lane is proven on the REACHABLE target: once the PID is in the protected set the driver
+# strips the caller's rights, so the cheat never gets a handle and no remote record can exist for it.
+# Asserting rows for the protected target would be asserting the strip failed.
+CheckIf 'UI surfaced ETW-TI rows for our remote ops (bare target)' ($u1.Count -gt 0) "(rows $($u1.Count))"
+Note ('protected-target UI rows=' + $u2.Count + ' (0 == the handle strip worked; a non-zero count here means the protected set is not blocking OpenProcess)')
 
 foreach ($n in @('cheat_etwti', 'cheat_hwbp', 'cheat_shellcode', 'game')) { foreach ($q in @(Get-Process $n -ErrorAction SilentlyContinue)) { Kill-Pid $q.Id } }
 Mark

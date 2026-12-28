@@ -233,20 +233,36 @@ function Killable([int]$p) {
 
 # --- preflight: prove the deployed driver has ComsCmdClearPpl before the trace stamps anything that
 # matters. Worst case here is one unkillable test\game.exe dummy; the GUI only gets stamped below.
-$pf = Start-Tool $GAME '' 'pair-pf-game'
-Start-Sleep -Seconds 5
-Set-PidEdit ([string]$pf.Id) | Out-Null
+# The kill must come from a NON-parent: PspProcessOpen clears PROCESS_TERMINATE from the restricted
+# set when the caller is the target's parent, so a Start-Process child is killable even when stamped.
+function Start-DetachedDummy {
+    $before = @(Get-Process game -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    [void](Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', 'start', '""', ('"' + $GAME + '"')) -WindowStyle Hidden)
+    Start-Sleep -Seconds 4
+    $now = @(Get-Process game -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    $fresh = @($now | Where-Object { $_ -notin $before })
+    if (-not $fresh.Count) { return 0 }
+    return [int]$fresh[0]
+}
+$pfId = Start-DetachedDummy
+if ($pfId -le 0) { W 'ABORT preflight: no detached game.exe appeared'; exit 5 }
+W ('preflight dummy=' + $pfId + ' (parent is cmd, not this shell)')
+Start-Sleep -Seconds 2
+Set-PidEdit ([string]$pfId) | Out-Null
 Invoke-Button 'PPL' | Out-Null
 $w = Wait-Log 'pair-pf-stamp' 20
-W ('preflight stamp rows=' + @($w | Where-Object { $_ -match ('\[PPL\] set PID ' + $pf.Id) }).Count)
-Clear-Stamp ([int]$pf.Id) 'pair-pf-clear'
+W ('preflight stamp rows=' + @($w | Where-Object { $_ -match ('\[PPL\] set PID ' + $pfId) }).Count)
+$whileStamped = Killable $pfId
+W ('preflight while stamped: ' + $whileStamped + '  (killed here would mean the stamp is not enforcing)')
+Clear-Stamp ([int]$pfId) 'pair-pf-clear'
 Start-Sleep -Seconds 1
-$pfKill = Killable $pf.Id
+$pfKill = Killable $pfId
 W ('preflight after clear: ' + $pfKill)
 if ($pfKill -ne 'killed') {
-    W 'ABORT: the deployed driver cannot lift a stamp (no cmd 19). Run deploy_peregrine_20261228.ps1 + reboot first - this leg would leave an unkillable GUI.'
+    W 'ABORT: the deployed driver cannot lift a stamp (no cmd 19). Run deploy_peregrine_20261228.ps1 first - this leg would leave an unkillable GUI.'
     exit 5
 }
+if ($whileStamped -eq 'killed') { W 'ABORT: a stamped process was killable by a non-parent - the stamp is not in force, nothing here can be trusted.'; exit 5 }
 W 'preflight OK - cmd 19 works, stamps are reversible'
 
 # --- start the trace (this also stamps the GUI itself, which is what the TI provider wants)
