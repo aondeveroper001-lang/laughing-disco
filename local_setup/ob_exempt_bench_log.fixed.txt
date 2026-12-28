@@ -1,0 +1,103 @@
+﻿
+start 10:48:22 gui=24212 hold=12000
+DRIVER installed 57224B E4488F5F996A lsassStr=9 mtime=12-28 10:35:00
+DRIVER built 55808B 737B2C821C92 lsassStr=9 mtime=12-28 10:32:15
+NOTE the LOADED image is the one installed when the service started. lsassStr=0 means the whole-SID-class exemption build; lsassStr>=1 means the per-lsass anchor build. installed != built in size/hash is only the deploy signature.
+CLICK PPL
+pf-stamp matched=1 after 1s :: 0:48:29 [PPL] set PID 15484
+preflight while stamped: REFUSED: Exception calling "Kill" with "0" argument(s): "Access is denied" (killed = the stamp is not enforcing) [stamp row seen=1]
+CLICK PPL off
+pf-clear matched=1 after 1s :: 0:48:30 [PPL] cleared PID 15484
+preflight after clear: killed
+preflight OK - cmd 19 works, stamps enforce, the UI row sink works
+DRIVER exempt row: 0:35:07 [ObExempt] lsass anchored pid=1332 - only lsass is exempt
+CLICK Clear
+pre-clear matched=4 after 0s :: 0:44:26 cleared all PIDs
+TOOL game.exe pid=13300 args='' tag=bm-plain-game
+bm-plain target=13300 tid=8744 protected=True pplTarget=False pplCaller=False systemCaller=False
+CLICK Add
+protect- matched=1 after 1s :: 0:48:39 added PID 13300
+TOOL(detached) cheat_etwti_pair pid=21364 args='13300 12000 8744' tag=bm-plain-tool
+bm-plain toolExited=True protectedRow=1 openProcReturned=10 openProcErr=0 OPS_BLOCKED=True (VirtualAllocEx denied) HA_PAIR_ROWS=1 HA_enforced=0 HA_ANY_ON_TARGET=8 (baseline 0) HA_ANY_ENFORCED=7 matcher caller=21364 target=13300
+  T| [PAIR] self=21364 target=13300 tid=8744 hold=12000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> FAILED
+  T| err=5
+  T| [PAIR] done
+  HA| 0:48:52 [Handle Access] cheat_etwti_pa (PID 21364) -> PID=13300 op=create [TERMINATE] [enforced: granted no dangerous bits]
+  HA| 0:48:52 [Handle Access] cheat_etwti_pa (PID 21364) -> PID=13300 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+  HA| 0:48:52 [Handle Access] cheat_etwti_pa (PID 21364) -> PID=13300 op=create [CREATE_THREAD] [enforced: granted no dangerous bits]
+  HA| 0:48:52 [Handle Access] cheat_etwti_pa (PID 21364) -> PID=13300 op=create [VM_OPERATION] [enforced: granted no dangerous bits]
+  HA| 0:48:52 [Handle Access] cheat_etwti_pa (PID 21364) -> PID=13300 op=create [VM_READ] [enforced: granted no dangerous bits]
+  HA| 0:48:52 [Handle Access] cheat_etwti_pa (PID 21364) -> PID=13300 op=create [VM_WRITE] [enforced: granted no dangerous bits]
+  HA| 0:48:52 [Handle Access] cheat_etwti_pa (PID 21364) -> PID=13300 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits] (+1 identical suppressed)
+  HA| 0:48:55 [Handle Access] PID 21364 -> PID=13300 (process): 1 repeated opens were rate-limited
+CLICK Remove
+unprotect- matched=1 after 1s :: 0:48:58 removed PID 13300
+TOOL game.exe pid=6876 args='' tag=bm-sys-game
+bm-sys target=6876 tid=14976 protected=True pplTarget=False pplCaller=False systemCaller=True
+CLICK Add
+protect- matched=1 after 1s :: 0:49:05 added PID 6876
+SC create: [SC] CreateService SUCCESS
+SC start dispatched for PeregrineObBench
+TOOL(system-service) cheat_etwti_pair pid=13780 args='6876 12000 14976' tag=bm-sys-tool
+SYSTEM caller identity session=0 owner=unknown parent=cmd.exe:25280 started=12/28/2026 10:49:06
+bm-sys toolExited=True protectedRow=1 openProcReturned=10 openProcErr=0 OPS_BLOCKED=True (VirtualAllocEx denied) HA_PAIR_ROWS=1 HA_enforced=0 HA_ANY_ON_TARGET=8 (baseline 0) HA_ANY_ENFORCED=7 matcher caller=13780 target=6876
+  T| [PAIR] self=13780 target=6876 tid=14976 hold=12000
+  T| [PAIR] awake
+  T| [PAIR] open TERMINATE                    -> OK
+  T| [PAIR] open QUERY_LIMITED                -> OK
+  T| [PAIR] open QUERY_INFORMATION            -> OK
+  T| [PAIR] open SUSPEND_RESUME               -> OK
+  T| [PAIR] open CREATE_THREAD                -> OK
+  T| [PAIR] open VM_OPERATION                 -> OK
+  T| [PAIR] open VM_READ                      -> OK
+  T| [PAIR] open VM_WRITE                     -> OK
+  T| [PAIR] open VM_OPERATION|VM_READ|VM_WRITE -> OK
+  T| [PAIR] open ALL_ACCESS                   -> OK
+  T| [PAIR] VirtualAllocEx RWX -> FAILED
+  T| err=5
+  T| [PAIR] done
+  HA| 0:49:18 [Handle Access] cheat_etwti_pa (PID 13780) -> PID=6876 op=create [TERMINATE] [enforced: granted no dangerous bits]
+  HA| 0:49:18 [Handle Access] cheat_etwti_pa (PID 13780) -> PID=6876 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+  HA| 0:49:18 [Handle Access] cheat_etwti_pa (PID 13780) -> PID=6876 op=create [CREATE_THREAD] [enforced: granted no dangerous bits]
+  HA| 0:49:18 [Handle Access] cheat_etwti_pa (PID 13780) -> PID=6876 op=create [VM_OPERATION] [enforced: granted no dangerous bits]
+  HA| 0:49:18 [Handle Access] cheat_etwti_pa (PID 13780) -> PID=6876 op=create [VM_READ] [enforced: granted no dangerous bits]
+  HA| 0:49:18 [Handle Access] cheat_etwti_pa (PID 13780) -> PID=6876 op=create [VM_WRITE] [enforced: granted no dangerous bits]
+  HA| 0:49:18 [Handle Access] cheat_etwti_pa (PID 13780) -> PID=6876 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits] (+1 identical suppressed)
+  HA| 0:49:20 [Handle Access] PID 13780 -> PID=6876 (process): 1 repeated opens were rate-limited
+CLICK Remove
+unprotect- matched=1 after 1s :: 0:49:23 removed PID 6876
+CLICK Add
+protect- matched=1 after 1s :: 0:49:25 added PID 27024
+bm-tls caller=27024 protectedRow=1 (8 s window before the SSPI calls)
+  TLS| HTTPS-SSPI OK status=200
+  TLS| NTLM-LOOPBACK FAIL WebException
+  TLS| LOGONUSER FAIL This command cannot be run due to the error: The user name or password is incorrect.
+  TLS| DONE 10:50:00
+bm-tls anchor_row=0:35:07 [ObExempt] lsass anchored pid=1332 - only lsass is exempt
+bm-tls rows_on_caller=2 lsass_rows=0 lsass_enforced=0 lsass_pid_eq_anchor=0 anchored_pid=1332
+  HA| 0:49:32 [Handle Access] svchost.exe (PID 15080) -> PID=27024 op=create [DUP_HANDLE] [enforced: granted no dangerous bits]
+  HA| 0:49:35 [Handle Access] svchost.exe (PID 15412) -> PID=27024 op=create [DUP_HANDLE] [enforced: granted no dangerous bits]
+CLICK Remove
+unprotect- matched=0 after 21s :: NOTHING (rows in panel=199)
+bm-tls cleanup kill: gone
+target 13300 -> killed
+target 6876 -> killed
+CLICK Clear
+final-clear matched=5 after 0s :: 0:48:32 cleared all PIDs
+game.exe left after cleanup: 
+service state after cleanup: [SC] EnumQueryServicesStatus:OpenService FAILED 1060:
+VERDICT plain: rows=1 enforced=0/7 opens=10/10 opsBlocked=True | sys: rows=1 enforced=0/7 opens=10/10 opsBlocked=True | tls: rows=2 lsass=0 lsassEnforced=0 pidEqAnchor=0
+ANSWER: NARROWED EXEMPTION CONFIRMED - a LocalSystem service caller is stripped like the plain control ([enforced] rows
+// FILL lsass exemption: no [Handle Access] row named lsass for a protected caller doing Schannel/SSPI/LogonUser. To settle it, log into the real game with the target protected and look for "[Handle Access] lsass ... -> PID=<game>" WITHOUT an [enforced] note; the HTTPS result lines above show whether login-class traffic survived the strip.

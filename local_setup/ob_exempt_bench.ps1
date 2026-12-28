@@ -32,7 +32,7 @@
 #
 # Log: local_setup/ob_exempt_bench_log.txt. Elevated, self-relaunching, UIA plumbing as in
 # ppl_strip_probe.ps1. The cmd 19 preflight is kept on purpose: an unreleasable stamp means a reboot.
-param([string]$ErrLog = 'C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\local_setup\gui_stderr.txt', [string]$GuiPid, [switch]$SkipTls)
+param([string]$ErrLog = 'C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\local_setup\gui_stderr.txt', [string]$GuiPid, [switch]$SkipTls, [switch]$SkipColl, [switch]$CollOnly)
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try {
@@ -55,6 +55,8 @@ if (-not $princ0.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator
     $fwd = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-ErrLog', $ErrLog)
     if ($GuiPid) { $fwd += @('-GuiPid', $GuiPid) }
     if ($SkipTls) { $fwd += '-SkipTls' }
+    if ($SkipColl) { $fwd += '-SkipColl' }
+    if ($CollOnly) { $fwd += '-CollOnly' }
     try { if ($script:mtx) { [void]$script:mtx.ReleaseMutex() } } catch {}
     Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $fwd | Out-Null
     exit 0
@@ -100,9 +102,11 @@ $REPO = Split-Path $PSScriptRoot -Parent
 $TEST = Join-Path $REPO 'test'
 $GAME = Join-Path $TEST 'game.exe'
 $PAIR = Join-Path $TEST 'cheat_etwti_pair.exe'
+$COLL = Join-Path $TEST 'cheat_sys_collateral.exe'
 $OUTDIR = Join-Path $env:TEMP 'peregrine_gui_check'
 New-Item -ItemType Directory -Force -Path $OUTDIR | Out-Null
 if (-not (Test-Path $PAIR)) { W ('FATAL missing ' + $PAIR + ' - run test\_build_ti_tools.bat'); exit 4 }
+if (-not $SkipColl -and -not (Test-Path $COLL)) { W ('FATAL missing ' + $COLL + ' - run test\_build_ti_tools.bat'); exit 4 }
 $HOLD = 12000
 
 if (-not $GuiPid) {
@@ -182,9 +186,24 @@ function Get-TextNames {
 function Read-Rows {
     $names = Get-TextNames
     $out = New-Object System.Collections.Generic.List[string]
+    # WebView2 sometimes hands the whole log panel over as ONE Text node, so a single element can carry
+    # many rows. Without a split, a substring match lands on the wrong row: the 10:36 run read
+    # "lsass_rows=1 lsass_enforced=1" from the [ObExempt] lsass line sitting in the same blob.
+    $many = '(?=\d{1,2}:\d{2}:\d{2}\s)'
+    $done = @{}
     for ($i = 0; $i -lt $names.Count; $i++) {
-        if ($names[$i] -match '^\d{1,2}:\d{2}:\d{2}$' -and ($i + 1) -lt $names.Count) {
-            $out.Add(($names[$i] + ' ' + $names[$i + 1].Trim()))
+        $t = ([string]$names[$i]).Trim()
+        if ($t -match '^\d{1,2}:\d{2}:\d{2}$' -and ($i + 1) -lt $names.Count) {
+            $t = $t + ' ' + ([string]$names[$i + 1]).Trim()
+        }
+        if ($t -notmatch '^\d{1,2}:\d{2}:\d{2}\s') { continue }
+        foreach ($p in @([regex]::Split($t, $many))) {
+            $p = ([string]$p).Trim()
+            # A blob node and its timestamp node describe the same rows, so emit each once.
+            if ($p -match '^\d{1,2}:\d{2}:\d{2}\s' -and -not $done.ContainsKey($p)) {
+                $done[$p] = 1
+                $out.Add($p)
+            }
         }
     }
     return ,$out
@@ -203,7 +222,7 @@ function Wait-Match([string]$re, [int]$sec, [string]$label) {
         Start-Sleep -Milliseconds 600
     }
     W ($label + ' matched=' + $hit.Count + ' after ' + [int]((Get-Date) - $t0).TotalSeconds + 's' +
-       $(if ($hit.Count) { ' :: ' + $hit[-1] } else { ' :: NOTHING (rows in panel=' + @(Read-Rows).Count + ')' }))
+       $(if ($hit.Count) { ' :: ' + $hit[-1] } else { ' :: NOTHING (rows in panel=' + $rows.Count + ')' }))
     return ,$hit
 }
 function Out-Text([string]$tag) {
@@ -306,6 +325,15 @@ if ($pfKill -ne 'killed' -and $pfKill -ne 'gone') {
 if ($whileStamped -eq 'killed') { W 'ABORT: a stamped process was killable by a non-parent - the stamp is not in force.'; exit 5 }
 if ($pfRows -eq 0) { W 'ABORT: the UIA row sink cannot see [PPL] rows, so [Handle Access] rows would be unreadable too.'; exit 3 }
 W 'preflight OK - cmd 19 works, stamps enforce, the UI row sink works'
+
+# The driver states its own exempt rule at registration. Echo it so every leg below is read against the
+# rule that was actually in force, and so a lsass row can be tied to the pid the anchor named.
+$axRow = @((Read-Rows) | Where-Object { $_ -match '\[ObExempt\]' } | Select-Object -Last 1)
+if ($axRow.Count) {
+    W ('DRIVER exempt row: ' + [string]$axRow[0])
+} else {
+    W 'DRIVER exempt row: NOT-IN-PANEL - either the loaded image predates the report build or the row aged out'
+}
 
 function Ha-Rows([int]$caller, [int]$target) {
     $rows = Read-Rows
@@ -434,6 +462,57 @@ function Run-Pass([string]$tag, [bool]$protectTarget, [bool]$stampTarget, [bool]
               protect = $protectTarget; anyTarget = $anyTarget.Count; sys = $sysCaller }
 }
 
+# --- item 2: functional collateral of the narrowed exemption ---------------------
+# cheat_etwti_pair answers "does the open hand back a handle" (always yes - the pre-op callback clears the
+# bits after the open). This leg asks what a LocalSystem service can still DO: query, enumerate modules,
+# read memory, attach, suspend, terminate. Two passes, same caller class, the protected set is the only
+# difference, so a capability that flips OK -> FAILED was lost to the strip and not to the toolchain.
+function Coll-Leg([bool]$protectTarget, [string]$tag) {
+    $gm = Start-Tool $GAME '' ($tag + '-game')
+    Start-Sleep -Seconds 6
+    $dpid = 0
+    foreach ($l in @(Out-Text ($tag + '-game'))) { if ($l -match '\[GAME\] PID = (\d+)') { $dpid = [int]$Matches[1] } }
+    if ($dpid -le 0) { $dpid = $gm.Id }
+    if ($dpid -le 0) { W ($tag + ' ABORT-LEG: no target pid'); return $null }
+    $prot = 0
+    if ($protectTarget) { $prot = Protect ([int]$dpid) }
+    # 1500 ms pre-delay: the collateral tool finishes in well under a second, so with delay 0 the 300 ms pid
+    # diff below loses the race and the leg aborts even though the run is perfect.
+    $tl = Start-SystemTool $COLL ([string]$dpid + ' 1500 0') $tag
+    $tout = @()
+    $t0 = Get-Date
+    while (((Get-Date) - $t0).TotalSeconds -lt 45) {
+        $tout = @(Out-Text $tag)
+        if (@($tout | Where-Object { $_ -match '\[COLL\] done' }).Count) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $tl -and -not $tout.Count) { W ($tag + ' ABORT-LEG: no collateral tool process and no output'); return $null }
+    # The tool header carries the caller pid, which is all the row filter needs - the pid diff is a convenience,
+    # not the measurement, so an aborted diff must not void a leg that produced its rows.
+    $cpid = 0
+    if ($tl) { $cpid = [int]$tl.Id }
+    foreach ($l in $tout) { if ($l -match '^\[COLL\] self=(\d+)') { $cpid = [int]$Matches[1]; break } }
+    if ($cpid -le 0) { W ($tag + ' ABORT-LEG: collateral caller pid unknown'); return $null }
+    if (-not $tl) { W ($tag + ' NOTE pid diff missed the tool - caller pid ' + $cpid + ' taken from the tool header') }
+    $map = @{}
+    foreach ($l in $tout) {
+        if ($l -match '^\[COLL\] (.+?) -> (OK|FAILED|OPENED_BUT[A-Z_]*|SKIPPED)') { $map[$Matches[1]] = $Matches[2] }
+    }
+    $h = @(Ha-Rows $cpid ([int]$dpid))
+    $anyTarget = @($h.targetAny)
+    $enfAny = @($anyTarget | Where-Object { $_ -match 'enforced' }).Count
+    $ok = @($map.Values | Where-Object { $_ -eq 'OK' }).Count
+    $bad = @($map.Values | Where-Object { $_ -ne 'OK' }).Count
+    W ($tag + ' target=' + $dpid + ' protected=' + $protectTarget + ' protectedRow=' + $prot +
+       ' ops_ok=' + $ok + ' ops_not_ok=' + $bad + ' HA_ON_TARGET=' + $anyTarget.Count + ' HA_ENFORCED=' + $enfAny)
+    foreach ($k in @($map.Keys | Sort-Object)) { W ('  OP| ' + $k + ' = ' + $map[$k]) }
+    foreach ($l in $tout) { W ('  C| ' + $l) }
+    foreach ($l in @($anyTarget | Select-Object -First 20)) { W ('  HA| ' + $l) }
+    if ($prot) { Unprotect ([int]$dpid) | Out-Null }
+    return @{ pid = $dpid; map = $map; ok = $ok; bad = $bad; rows = $anyTarget.Count; enf = $enfAny;
+              lines = $tout; prot = $prot }
+}
+
 # --- lsass stays exempt: SSPI / Schannel triggers against a PROTECTED caller ----
 function Tls-Leg {
     $tag = 'bm-tls'
@@ -472,14 +551,30 @@ function Tls-Leg {
     $t0 = Get-Date
     while (((Get-Date) - $t0).TotalSeconds -lt 75 -and -not (Test-Path $outf)) { Start-Sleep -Milliseconds 500 }
     foreach ($l in @(Out-Text $tag)) { W ('  TLS| ' + $l) }
-    $rows = @(Read-Rows | Where-Object { $_ -match '\[Handle Access\]' -and $_ -match ('PID=' + $dpid + '(?!\d)') })
-    $ls = @($rows | Where-Object { $_ -match 'lsass' })
+    # Bare assignment: Read-Rows hands back a List, and wrapping it in @() makes one opaque element whose
+    # -match runs against the whole collection - rows counted 1 and $Matches stayed unset (anchored_pid=0).
+    $all = Read-Rows
+    $rows = @($all | Where-Object { $_ -match '\[Handle Access\]' -and $_ -match ('PID=' + $dpid + '(?!\d)') })
+    # The caller has to be lsass itself, not any row that happens to mention it, and the pid is checked
+    # against the anchored pid the driver reported at registration - that pair is the exemption proof.
+    $ls = @($rows | Where-Object { $_ -match '\[Handle Access\] [^()>]*lsass' })
     $lsEnf = @($ls | Where-Object { $_ -match 'enforced' }).Count
-    W ('bm-tls rows_on_caller=' + $rows.Count + ' lsass_rows=' + $ls.Count + ' lsass_enforced=' + $lsEnf)
+    $anchor = @($all | Where-Object { $_ -match '\[ObExempt\]' } | Select-Object -Last 1)
+    $anchoredPid = 0
+    if ($anchor.Count -and $anchor[0] -match 'pid=(\d+)') { $anchoredPid = [int]$Matches[1] }
+    $lsPidOk = 0
+    foreach ($r in $ls) {
+        if ($anchoredPid -and $r -match '\(PID (\d+)\)' -and [int]$Matches[1] -eq $anchoredPid) { $lsPidOk++ }
+    }
+    W ('bm-tls anchor_row=' + $(if ($anchor.Count) { $anchor[0] } else { 'NOT-IN-PANEL' }))
+    W ('bm-tls rows_on_caller=' + $rows.Count + ' lsass_rows=' + $ls.Count + ' lsass_enforced=' + $lsEnf +
+        ' lsass_pid_eq_anchor=' + $lsPidOk + ' anchored_pid=' + $anchoredPid)
+    foreach ($l in @($ls | Select-Object -First 10)) { W ('  LSASS| ' + $l) }
     foreach ($l in @($rows | Select-Object -First 20)) { W ('  HA| ' + $l) }
     Unprotect ([int]$dpid) | Out-Null
     W ('bm-tls cleanup kill: ' + (Killable ([int]$dpid)))
-    return @{ pid = $dpid; rows = $rows.Count; lsass = $ls.Count; lsassEnf = $lsEnf; prot = $prot }
+    return @{ pid = $dpid; rows = $rows.Count; lsass = $ls.Count; lsassEnf = $lsEnf; prot = $prot;
+              anchoredPid = $anchoredPid; lsPidOk = $lsPidOk }
 }
 
 # --- run ------------------------------------------------------------------------
@@ -487,20 +582,33 @@ Set-PidEdit '0' | Out-Null
 Invoke-Button 'Clear' | Out-Null
 @(Wait-Match 'cleared all PIDs' 20 'pre-clear').Count | Out-Null
 
-$bP = Run-Pass 'bm-plain' $true $false $false $false
+$bP = $null
 $bS = $null
-if ($bP.dpid -gt 0) { Unprotect ([int]$bP.dpid) | Out-Null }
-$bS = Run-Pass 'bm-sys' $true $false $false $true
-if ($bS.dpid -gt 0) { Unprotect ([int]$bS.dpid) | Out-Null }
 $tls = $null
-if (-not $SkipTls) { $tls = Tls-Leg }
+if (-not $CollOnly) {
+    $bP = Run-Pass 'bm-plain' $true $false $false $false
+    if ($bP.dpid -gt 0) { Unprotect ([int]$bP.dpid) | Out-Null }
+    $bS = Run-Pass 'bm-sys' $true $false $false $true
+    if ($bS.dpid -gt 0) { Unprotect ([int]$bS.dpid) | Out-Null }
+    if (-not $SkipTls) { $tls = Tls-Leg }
+}
+# Control first: the unprotected pass defines which capabilities the tool can reach at all from this
+# caller, so a flip in the protected pass is the strip and not a broken probe.
+$collC = $null
+$collP = $null
+if (-not $SkipColl) {
+    $collC = Coll-Leg $false 'bm-coll-ctrl'
+    $collP = Coll-Leg $true 'bm-coll-prot'
+}
 
-foreach ($p in @($bP, $bS)) {
+foreach ($p in @($bP, $bS, $collC, $collP)) {
     if ($p -and $p.dpid) { W ('target ' + [string]$p.dpid + ' -> ' + (Killable ([int]$p.dpid))) }
 }
 Set-PidEdit '0' | Out-Null
 Invoke-Button 'Clear' | Out-Null
 @(Wait-Match 'cleared all PIDs' 20 'final-clear').Count | Out-Null
+$left = @(Get-Process game -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+foreach ($l in $left) { W ('cleanup orphan game.exe ' + $l + ' -> ' + (Killable ([int]$l))) }
 $left = @(Get-Process game -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 W ('game.exe left after cleanup: ' + ($left -join ' '))
 $svcLeft = @(sc.exe query $script:svcName 2>&1 | Select-Object -First 1)
@@ -510,12 +618,45 @@ W ('service state after cleanup: ' + ($svcLeft -join ' '))
 # The row evidence (presence/absence of the [enforced: granted ...] note) is the decision. The tool's own
 # stdout only adds the ops-level confirmation (VirtualAllocEx granted vs denied), so a missing stdout must
 # not void the verdict - it gets its own note below.
+if (-not $CollOnly) {
 $plainOk = ($bP.rows -gt 0 -and $bP.opsBlocked -and ($bP.enf -gt 0 -or $bP.enfAny -gt 0))
 $sysExempt = ($bS.rows -gt 0 -and $bS.enf -eq 0 -and $bS.enfAny -eq 0)
 $sysStripped = ($bS.rows -gt 0 -and ($bS.enf -gt 0 -or $bS.enfAny -gt 0))
 W ('VERDICT plain: rows=' + $bP.rows + ' enforced=' + $bP.enf + '/' + $bP.enfAny + ' opens=' + $bP.opens + '/10 opsBlocked=' + $bP.opsBlocked +
    ' | sys: rows=' + $bS.rows + ' enforced=' + $bS.enf + '/' + $bS.enfAny + ' opens=' + $bS.opens + '/10 opsBlocked=' + $bS.opsBlocked +
-   $(if ($tls) { ' | tls: rows=' + $tls.rows + ' lsass=' + $tls.lsass + ' lsassEnforced=' + $tls.lsassEnf } else { ' | tls: skipped' }))
+   $(if ($tls) { ' | tls: rows=' + $tls.rows + ' lsass=' + $tls.lsass + ' lsassEnforced=' + $tls.lsassEnf + ' pidEqAnchor=' + $tls.lsPidOk } else { ' | tls: skipped' }))
+}
+if ($collC -and $collP) {
+    # Anything a SYSTEM monitor needs to still see the process. Everything else in the lost set is a
+    # control right, which is exactly what the strip is for.
+    $monitorRe = 'query_limited_open|GetProcessTimes|GetProcessWorkingSetSize|Toolhelp32Snapshot|EnumProcessModulesEx|VirtualQueryEx|ReadProcessMemory'
+    $lost = @(); $kept = @()
+    foreach ($k in @($collC.map.Keys | Sort-Object)) {
+        if ($collC.map[$k] -ne 'OK') { continue }
+        if ($collP.map[$k] -eq 'OK') { $kept += $k } else { $lost += ($k + '=' + $collP.map[$k]) }
+    }
+    $monLost = @($lost | Where-Object { $_ -match $monitorRe })
+    $ctlLost = @($lost | Where-Object { $_ -notmatch $monitorRe })
+    W ('COLL control ops_ok=' + $collC.ok + '/' + $collC.map.Count + ' rows=' + $collC.rows + ' enforced=' + $collC.enf +
+       ' | protected ops_ok=' + $collP.ok + '/' + $collP.map.Count + ' rows=' + $collP.rows + ' enforced=' + $collP.enf)
+    W ('COLL kept: ' + ($kept -join ' '))
+    W ('COLL lost_control_rights: ' + ($ctlLost -join ' '))
+    W ('COLL lost_monitoring: ' + $(if ($monLost.Count) { $monLost -join ' ' } else { 'NONE' }))
+    if ($collC.ok -lt 10) {
+        W 'ANSWER coll: VOID - the unprotected control did not reach 10 OK operations, so the tool itself is the problem, not the strip. Read the bm-coll-ctrl block above.'
+    } elseif ($collP.rows -eq 0) {
+        W 'ANSWER coll: VOID - no [Handle Access] rows for the protected collateral caller, so the protected pass never opened the target. Check the SC create/start lines for bm-coll-prot.'
+    } elseif ($ctlLost.Count -eq 0) {
+        W 'ANSWER coll: NO FUNCTIONAL EFFECT - the protected pass kept every operation the control pass could do, so the strip is not reaching this caller. Cross-check the bm-sys strip result above (it must say enforced>0) before trusting this.'
+    } elseif ($monLost.Count -gt 0) {
+        W ('// FILL collateral CONFIRMED: a LocalSystem service loses monitoring reach on a protected target: ' +
+           ($monLost -join ' ') + '. Read the OP| lines for which open failed; the fix is in ObPreOperation step 7b - either keep QUERY_INFORMATION/VM_READ for LocalSystem, or accept that WMI/Task-Manager/AV/WER go blind on protected processes.')
+    } else {
+        W ('ANSWER coll: CLEAN COLLATERAL - the strip removes control rights only (' + ($ctlLost -join ' ') +
+           ') while every query / module / read path a SYSTEM monitor needs still works.')
+    }
+}
+if (-not $CollOnly) {
 if (-not $plainOk) {
     W 'ANSWER: INCONCLUSIVE - the plain-caller control did not show an enforced strip, so the rig (protected set, row sink, deployed driver) is not measuring what this bench assumes. Nothing can be concluded about the exemption.'
 } elseif ($bS.rows -eq 0) {
@@ -530,12 +671,19 @@ if (-not $plainOk) {
 if ($bS.opens -eq 0) {
     W 'NOTE bm-sys: no [PAIR] lines - the service-started tool did not write its own output file, so the ops-level confirmation is missing and the verdict rests on the [enforced] note only.'
 }
+}
 if ($tls) {
     if ($tls.lsass -eq 0) {
         W '// FILL lsass exemption: no [Handle Access] row named lsass for a protected caller doing Schannel/SSPI/LogonUser. To settle it, log into the real game with the target protected and look for "[Handle Access] lsass ... -> PID=<game>" WITHOUT an [enforced] note; the HTTPS result lines above show whether login-class traffic survived the strip.'
-    } elseif ($tls.lsassEnf -gt 0) {
-        W '// FILL REGRESSION: lsass rows on the protected caller carry [enforced] - the exemption missed the real lsass (anchor unresolved and the LocalSystem+name fallback outvoted?). Read the lsass rows above and the anchor path in obCallback.c ObAnchorLsassProcess.'
+    } elseif ($tls.lsassEnf -eq 0) {
+        W ('ANSWER tls: lsass kept its access on a PROTECTED caller (' + $tls.lsass + ' rows, none enforced' +
+            $(if ($tls.lsPidOk) { ', pid matches the anchored lsass' } else { ', pid does NOT match the anchor' }) +
+            ') - the anchored exemption holds.')
+    } elseif ($tls.lsPidOk -gt 0) {
+        W '// FILL REGRESSION CONFIRMED: the anchored lsass pid itself got [enforced] on a protected caller, so ObCallerIsExempt missed a caller it must tolerate. Check ObPreOperation step order (exempt test must run before the strip) and ObCallerIsExempt; this is not an anchor-resolution failure - the anchor row is on the panel.'
     } else {
-        W 'ANSWER tls: lsass kept its access on a PROTECTED caller (' + $tls.lsass + ' rows, none enforced) - the anchored exemption holds.'
+        W ('// FILL REGRESSION UNCORROBORATED: lsass-named rows carry [enforced] but none match the anchored pid=' +
+            $tls.anchoredPid + ' (anchor row: ' + $(if ($tls.anchoredPid) { 'present' } else { 'NOT-IN-PANEL' }) +
+            '). Either a different process is named lsass, or the anchor row aged out of the panel and the strip really is missing lsass. Read the LSASS| lines above and the anchor path in obCallback.c ObAnchorLsassProcess.')
     }
 }

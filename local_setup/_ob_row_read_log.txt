@@ -1,0 +1,45 @@
+﻿
+10:51:10  gui candidate pid=24212 started=10:35:06
+10:51:10  reading window hwnd=0xBB089C
+10:51:10  text nodes=406
+10:51:10  STATE| Connected
+10:51:10  STATE| Protected: None
+10:51:10  STATE|  [Driver] kernel component online
+10:51:10  STATE|  connected (GUI PID 24212 trusted) | game-x64: C:\Peregrine\PeregrineGame_x64.dll | game-x86: C:\Peregrine\PeregrineGame_x86.dll | sensor-x64: C:\Peregrine\PeregrineSensor_x64.dll | sensor-x86: C:\Peregrine\PeregrineSensor_x86.dll
+10:51:10  STATE|  remove_pid failed: driver command 2 failed: Element not found. (0x80070490)
+10:51:10  STATE|  remove_pid failed: driver command 2 failed: Element not found. (0x80070490)
+10:51:10  STATE|  remove_pid failed: driver command 2 failed: Element not found. (0x80070490)
+10:51:10  ObExempt hits=1
+10:51:10  EXEMPT|  [ObExempt] lsass anchored pid=1332 - only lsass is exempt
+10:51:10  row pairs=200 - first 30:
+10:51:10    R| 10:35:06  [Driver] kernel component online
+10:51:10    R| 10:35:07  [ObExempt] lsass anchored pid=1332 - only lsass is exempt
+10:51:10    R| 10:35:07  connected (GUI PID 24212 trusted) | game-x64: C:\Peregrine\PeregrineGame_x64.dll | game-x86: C:\Peregrine\PeregrineGame_x86.dll | sensor-x64: C:\Peregrine\PeregrineSensor_x64.dll | sensor-x86: C:\Peregrine\PeregrineSensor_x86.dll
+10:51:10    R| 10:36:44  [PPL] set PID 23292
+10:51:10    R| 10:36:45  [PPL] cleared PID 23292
+10:51:10    R| 10:36:48  cleared all PIDs
+10:51:10    R| 10:36:55  added PID 14892
+10:51:10    R| 10:37:08  [Handle Access] cheat_etwti_pa (PID 21584) -> PID=14892 op=create [TERMINATE] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:08  [Handle Access] cheat_etwti_pa (PID 21584) -> PID=14892 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:08  [Handle Access] cheat_etwti_pa (PID 21584) -> PID=14892 op=create [CREATE_THREAD] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:08  [Handle Access] cheat_etwti_pa (PID 21584) -> PID=14892 op=create [VM_OPERATION] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:08  [Handle Access] cheat_etwti_pa (PID 21584) -> PID=14892 op=create [VM_READ] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:08  [Handle Access] cheat_etwti_pa (PID 21584) -> PID=14892 op=create [VM_WRITE] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:08  [Handle Access] cheat_etwti_pa (PID 21584) -> PID=14892 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits] (+1 identical suppressed)
+10:51:10    R| 10:37:10  [Handle Access] PID 21584 -> PID=14892 (process): 1 repeated opens were rate-limited
+10:51:10    R| 10:37:13  removed PID 14892
+10:51:10    R| 10:37:20  added PID 14036
+10:51:10    R| 10:37:33  [Handle Access] cheat_etwti_pa (PID 12416) -> PID=14036 op=create [TERMINATE] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:33  [Handle Access] cheat_etwti_pa (PID 12416) -> PID=14036 op=create [SUSPEND_RESUME] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:33  [Handle Access] cheat_etwti_pa (PID 12416) -> PID=14036 op=create [CREATE_THREAD] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:33  [Handle Access] cheat_etwti_pa (PID 12416) -> PID=14036 op=create [VM_OPERATION] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:33  [Handle Access] cheat_etwti_pa (PID 12416) -> PID=14036 op=create [VM_READ] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:33  [Handle Access] cheat_etwti_pa (PID 12416) -> PID=14036 op=create [VM_WRITE] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:33  [Handle Access] cheat_etwti_pa (PID 12416) -> PID=14036 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits] (+1 identical suppressed)
+10:51:10    R| 10:37:35  [Handle Access] PID 12416 -> PID=14036 (process): 1 repeated opens were rate-limited
+10:51:10    R| 10:37:38  removed PID 14036
+10:51:10    R| 10:37:40  added PID 25928
+10:51:10    R| 10:37:40  [Handle Access] svchost.exe (PID 3920) -> PID=25928 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits]
+10:51:10    R| 10:37:42  [Handle Access] PID 3920 -> PID=25928 (process): 3 repeated opens were rate-limited
+10:51:10    R| 10:37:44  [Handle Access] svchost.exe (PID 3920) -> PID=25928 op=create [TERMINATE|CREATE_THREAD|VM_OPERATION|VM_READ|VM_WRITE|DUP_HANDLE|SET_INFORMATION|SUSPEND_RESUME] [enforced: granted no dangerous bits]
+10:51:10  row read done
