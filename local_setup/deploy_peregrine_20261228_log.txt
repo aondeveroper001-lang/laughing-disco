@@ -1,0 +1,43 @@
+﻿
+08:16:15  == deploy 2026-12-28 start, bootopts:  TESTSIGNING  NOEXECUTE=OPTIN  BOOTLOG  NODEBUG  FVEBOOT=2666496
+08:16:15  dummy targets still up: 6564
+08:16:15  installed sys: size=54664 sha=7A8D0475D26F80EC501549B05D6F7EB6CE06BA5B727A158FA91A126EF6B7F887
+08:16:15  built     sys: size=53760 sha=AF0C5AC88075F4DFF8DB9B3F98D6E47070EF259C07174F53DCDE75247D024BB5
+08:16:15  built     gui: size=23601664 sha=71494CCCC43512038F8269006A6292D3C9AD861E6832D3BC570430C80F34CBBC
+08:16:15  staged sys sha=30E948629F34F1802D7DAE5181BEFA129CEABE8C22A516324175AED57D21CB97 sig=Valid
+08:16:17  gui still alive after close attempts: 0
+08:16:17    stop: 
+08:16:17    stop: SERVICE_NAME: Peregrine 
+08:16:17    stop:         TYPE               : 1  KERNEL_DRIVER  
+08:16:17    stop:         STATE              : 1  STOPPED 
+08:16:17    stop:         WIN32_EXIT_CODE    : 0  (0x0)
+08:16:17    stop:         SERVICE_EXIT_CODE  : 0  (0x0)
+08:16:17    stop:         CHECKPOINT         : 0x0
+08:16:17    stop:         WAIT_HINT          : 0x0
+08:16:17  driver stopped cleanly: True
+08:16:17    unload: 
+08:16:17    unload: Unload failed with error: 0x801f0013
+08:16:17    unload: The system could not find the filter specified.
+08:16:17  backup C:\Peregrine\PeregrineKernelComponent.sys
+08:16:17  backup C:\Peregrine\peregrine-tauri.exe
+08:16:17  backup C:\Windows\System32\drivers\PeregrineKernelComponent.sys
+08:16:18  wrote C:\Peregrine\PeregrineKernelComponent.sys sha=30E948629F34F1802D7DAE5181BEFA129CEABE8C22A516324175AED57D21CB97 match=True
+08:16:18  wrote C:\Peregrine\peregrine-tauri.exe sha=71494CCCC43512038F8269006A6292D3C9AD861E6832D3BC570430C80F34CBBC match=True
+08:16:20  INF did not create the service; sc create fallback
+08:16:21  service: ImagePath=\??\C:\Peregrine\PeregrineKernelComponent.sys Start=3 Group=FSFilter Activity Monitor
+08:16:21    start: 
+08:16:21    start: SERVICE_NAME: Peregrine 
+08:16:21    start:         TYPE               : 1  KERNEL_DRIVER  
+08:16:21    start:         STATE              : 4  RUNNING 
+08:16:21    start:                                 (STOPPABLE, NOT_PAUSABLE, IGNORES_SHUTDOWN)
+08:16:21    start:         WIN32_EXIT_CODE    : 0  (0x0)
+08:16:21    start:         SERVICE_EXIT_CODE  : 0  (0x0)
+08:16:21    start:         CHECKPOINT         : 0x0
+08:16:21    start:         WAIT_HINT          : 0x0
+08:16:21    start:         PID                : 0
+08:16:21    start:         FLAGS              : 
+08:16:21  final state: Running
+08:16:21  fltmc: Peregrine                               6       370030         0
+08:16:21  deployed live - now prove cmd 19 exists: python -I ppl_audit_stamp.py state, then clear <pid>
+08:16:26  gui launched pid=23372 window=True alive=True
+08:16:26  == deploy done, driver running ==
