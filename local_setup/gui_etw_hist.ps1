@@ -317,9 +317,12 @@ foreach ($m in @(Etw-Err 'EtwTi. record #1 |EtwTi. ProcessTrace returned' 3)) { 
 
 W '=== step H: bare target, no protection (remote rows render as info whatever the target) ==='
 foreach ($n in @('game', 'cheat_hwbp', 'cheat_etwti', 'cheat_shellcode')) { foreach ($q in @(Get-Process $n -ErrorAction SilentlyContinue)) { Kill-Pid $q.Id } }
-Start-Tool $GAME '' 'e2-game' | Out-Null
-$gi = Wait-GameInfo 'e2-game' 30
+$gm = Start-Tool $GAME '' 'e2-game'
+$gi = Wait-GameInfo 'e2-game' 45
 $g0 = $gi.pid
+# The dummy's stdout is block-buffered, so the PID line can sit in the CRT buffer past the wait. The
+# process this script started IS the dummy (no shell in between), so its pid is a valid fallback.
+if ($g0 -eq 0 -and $gm -and -not $gm.HasExited) { $g0 = $gm.Id; W ('game pid from Start-Process (stdout not flushed): ' + $g0) }
 W ('dummy game.exe pid=' + $g0)
 if ($g0 -eq 0) { W 'FATAL no game pid'; exit 3 }
 $TE = Join-Path $TEST 'cheat_etwti.exe'
@@ -358,8 +361,9 @@ foreach ($s in ($st | Where-Object { $_ -match 'Protected' } | Select-Object -Fi
 CheckIf 'target is in the protected set' (@($st | Where-Object { $_ -match ('Protected:.*' + $g0) }).Count -gt 0) "(pid $g0)"
 Mark
 $base1 = @(Ui-TargetRows $g0).Count
-Start-Tool $TE ([string]$g0) 'e2-titool2' | Out-Null
-$th2 = @(Get-Process cheat_etwti -ErrorAction SilentlyContinue | Sort-Object Id -Descending | Select-Object -First 1)
+# Start-Tool already hands back the process it started. Sorting Get-Process by descending pid picked
+# the bare leg's still-running tool (25524 > 20664) and attributed its row to the protected leg.
+$th2 = Start-Tool $TE ([string]$g0) 'e2-titool2'
 Start-Sleep -Seconds 10
 foreach ($l in @(((Out-Text 'e2-titool2') -split "`r?`n") | Where-Object { $_ -match '/8' } | Select-Object -First 9)) { W ('  T| ' + $l) }
 $h2 = Wait-Log '\[ETW-TI\]' 15 'e2-ui-prot'
