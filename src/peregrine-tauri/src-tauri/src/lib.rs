@@ -422,10 +422,24 @@ fn open_trusted() -> Result<DriverHandle, String> {
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
+    let holder = match h.trust_holder() {
+        Ok(v) => {
+            let pid = v.get("trusted_pid").and_then(|p| p.as_u64()).unwrap_or(0);
+            let image = v.get("trusted_image").and_then(|i| i.as_str()).unwrap_or("");
+            if pid == 0 {
+                "no process (the slot is free)".to_string()
+            } else if image.is_empty() {
+                format!("PID {pid}, image unresolved")
+            } else {
+                format!("PID {pid} — {image}")
+            }
+        }
+        // Pre-0x805 driver: the query does not exist, so nothing more can be said.
+        Err(_) => "unknown".to_string(),
+    };
     Err(format!(
-        "the driver refused to trust this GUI ({last}) — another process already \
-         holds the driver's trust; only one GUI can run, and anything else \
-         holding it is hostile"
+        "the driver refused to trust this GUI ({last}) — the trust slot is held by {holder}; \
+         only one GUI can run, and anything else holding it is hostile"
     ))
 }
 

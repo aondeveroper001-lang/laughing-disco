@@ -32,7 +32,7 @@
 #
 # Log: local_setup/ob_exempt_bench_log.txt. Elevated, self-relaunching, UIA plumbing as in
 # ppl_strip_probe.ps1. The cmd 19 preflight is kept on purpose: an unreleasable stamp means a reboot.
-param([string]$ErrLog = 'C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\local_setup\gui_stderr.txt', [string]$GuiPid, [switch]$SkipTls, [switch]$SkipColl, [switch]$CollOnly, [switch]$TrustOnly, [switch]$Hij, [switch]$HijSwap)
+param([string]$ErrLog = 'C:\Users\Admin\Desktop\KimiK3\PeregrineAntiCheat\local_setup\gui_stderr.txt', [string]$GuiPid, [switch]$SkipTls, [switch]$SkipColl, [switch]$CollOnly, [switch]$TrustOnly, [switch]$Hij, [switch]$HijSwap, [switch]$Lsa)
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try {
@@ -60,6 +60,7 @@ if (-not $princ0.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator
     if ($TrustOnly) { $fwd += '-TrustOnly' }
     if ($Hij) { $fwd += '-Hij' }
     if ($HijSwap) { $fwd += '-HijSwap' }
+    if ($Lsa) { $fwd += '-Lsa' }
     try { if ($script:mtx) { [void]$script:mtx.ReleaseMutex() } } catch {}
     Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $fwd | Out-Null
     exit 0
@@ -107,6 +108,7 @@ $GAME = Join-Path $TEST 'game.exe'
 $PAIR = Join-Path $TEST 'cheat_etwti_pair.exe'
 $COLL = Join-Path $TEST 'cheat_sys_collateral.exe'
 $HIJEXE = Join-Path $TEST 'cheat_trust_hijack.exe'
+$LSAEXE = Join-Path $TEST 'cheat_lsass_open.exe'
 $OUTDIR = Join-Path $env:TEMP 'peregrine_gui_check'
 New-Item -ItemType Directory -Force -Path $OUTDIR | Out-Null
 if (-not (Test-Path $PAIR)) { W ('FATAL missing ' + $PAIR + ' - run test\_build_ti_tools.bat'); exit 4 }
@@ -362,7 +364,11 @@ if ($axRow.Count) {
 
 function Ha-Rows([int]$caller, [int]$target) {
     $rows = Read-Rows
-    $h = @($rows | Where-Object { $_ -match '\[Handle Access\]' -and $_ -match (' PID ' + $caller + '(?!\d)') -and $_ -match ('PID=' + $target + '(?!\d)') })
+    # The caller renders as "(PID 9416)" in every [Handle Access] row the panel actually shows (measured
+    # 17:34:59 rows), so a bare " PID <n>" predicate matched nothing and the late drain reported 0 rows
+    # for an event that was on screen. Accept either the parenthesised or the spaced shape.
+    $cp = '(?:\(| )PID ' + $caller + '(?!\d)'
+    $h = @($rows | Where-Object { $_ -match '\[Handle Access\]' -and $_ -match $cp -and $_ -match ('PID=' + $target + '(?!\d)') })
     $t = @($rows | Where-Object { $_ -match '\[Handle Access\]' -and $_ -match ('PID=' + $target + '(?!\d)') })
     return @{ pair = $h; targetAny = $t }
 }
@@ -677,7 +683,7 @@ function Read-HijFile([string]$f) {
     while (((Get-Date) - $t0).TotalSeconds -lt 20 -and -not (Test-Path $f)) { Start-Sleep -Milliseconds 300 }
     return @((Get-Content $f -ErrorAction SilentlyContinue) | ForEach-Object { ($_ -replace "`r", '').Trim() } | Where-Object { $_ -ne '' })
 }
-# Read-Rows keeps only timestamped log rows. The trust refusal is NOT a log row: lib.rs:475 hands the
+# Read-Rows keeps only timestamped log rows. The trust refusal is NOT a log row: lib.rs hands the
 # open_trusted() error to set_channel_status (the driver-channel banner), so a row-only scan can never see
 # it (measured 12:02, gui_refusal=NOT-SEEN with the hijacker demonstrably holding the slot).
 function Read-AllText { return @((Get-TextNames) | ForEach-Object { ([string]$_) }) }
@@ -699,6 +705,21 @@ function Hij-Leg([bool]$swap) {
     $cf = Join-Path $OUTDIR ($tag + '-claim.out.txt')
     $af = Join-Path $OUTDIR ($tag + '-atk.out.txt')
     foreach ($f in @($gf, $cf, $af)) { if (Test-Path $f) { Remove-Item $f -Force } }
+    # The un-gated holder query, asked by a caller with NO trust: on the deployed pre-fix image this is
+    # err=5 (measured 14:25:04), on the fixed driver it must answer and name the GUI's pid.
+    $hf = Join-Path $OUTDIR ($tag + '-holder.out.txt')
+    if (Test-Path $hf) { Remove-Item $hf -Force }
+    $h0 = Start-Tool $HIJEXE ('holder ' + $dpid + ' ' + $hf + ' 0') ($tag + '-holder')
+    [void](Hij-WaitExit $h0 60)
+    $hl = @(Read-HijFile $hf)
+    foreach ($l in $hl) { W ('  H| ' + $l) }
+    $res.holder = (@($hl | Where-Object { $_ -match 'holder\(without-trust\) -> OK' }).Count) -gt 0
+    $res.holderPid = 0
+    foreach ($l in $hl) { if ($l -match '"trusted_pid": (\d+)') { $res.holderPid = [int]$Matches[1]; break } }
+    $res.namesGui = (@($hl | Where-Object { $_ -match ('"trusted_pid": ' + [string]$script:guiPid + '(?!\d)') }).Count) -gt 0
+    W ('bm-hij holder_query_ok=' + $res.holder + ' names_the_gui=' + $res.namesGui +
+       ' (err=5 above = the loaded driver predates the holder ioctl)')
+
     $g = Start-Tool $HIJEXE ('gate ' + $dpid + ' ' + $gf + ' 0') ($tag + '-gate')
     [void](Hij-WaitExit $g 90)
     $res.gate = @(Read-HijFile $gf)
@@ -738,6 +759,18 @@ function Hij-Leg([bool]$swap) {
             Start-Sleep -Milliseconds 500
         }
         W ('SWAP claim_landed=' + $landed + ' atk_pid=' + $a.Id)
+        # The victim's remedy, measured in the exact state the locked-out GUI faces: the slot is held by a
+        # thief and the asker has NO trust. On the fixed driver this must name the attacker pid + image;
+        # on the deployed pre-fix image it is err=5, which is why the GUI can only say "offline".
+        $h2f = Join-Path $OUTDIR ($tag + '-holder2.out.txt')
+        if (Test-Path $h2f) { Remove-Item $h2f -Force }
+        $h2 = Start-Tool $HIJEXE ('holder ' + $dpid + ' ' + $h2f + ' 0') ($tag + '-holder2')
+        [void](Hij-WaitExit $h2 60)
+        $h2l = @(Read-HijFile $h2f)
+        foreach ($l in $h2l) { W ('  H2| ' + $l) }
+        $res.holder2 = (@($h2l | Where-Object { $_ -match 'holder\(without-trust\) -> OK' }).Count) -gt 0
+        $res.namesAtk = (@($h2l | Where-Object { $_ -match ('"trusted_pid": ' + [string]$a.Id + '(?!\d)') }).Count) -gt 0
+        W ('SWAP holder_while_thief_holds=' + $res.holder2 + ' names_the_thief=' + $res.namesAtk)
         $ng = Start-Process -FilePath 'C:\Peregrine\peregrine-tauri.exe' -WorkingDirectory 'C:\Peregrine' -PassThru `
                             -RedirectStandardOutput $hijOut -RedirectStandardError $hijErr
         W ('SWAP relaunched gui=' + $ng.Id)
@@ -797,6 +830,31 @@ function Hij-Leg([bool]$swap) {
         }
         W ('SWAP gui_recovered=' + $recovered + ' pid=' + $g3.Id)
         if (-not $recovered) { W 'SWAP NOTE the relaunched GUI never got the slot back - check for a leftover trusted process' }
+        # Events written WHILE THE THIEF HELD TRUST cannot be read during the hijack: IOCTL_RECV is served
+        # only to the trusted caller, and the locked-out GUI is not it. The ring survives (nothing resets
+        # head/tail on open or close - that is how the boot-time [ObExempt] row reaches the first GUI), so
+        # the GUI that reconnects after the thief exits drains them. This delayed readout is the only way to
+        # verify the step-6 change; attacker_ha_rows above is structurally 0 however the driver behaves.
+        $res.latePair = 0; $res.lateEnf = 0; $res.lateRows = @(); $res.lateAny = 0; $res.lateReads = 0
+        $t0 = Get-Date
+        while (((Get-Date) - $t0).TotalSeconds -lt 45 -and $res.latePair -eq 0) {
+            if (Rebind-Gui $g3.Id) {
+                $res.lateReads++
+                $hr = Ha-Rows ([int]$a.Id) ([int]$dpid)
+                $res.latePair = $hr.pair.Count
+                $res.lateAny = @($hr.targetAny).Count
+                $res.lateRows = $hr.pair
+                $res.lateEnf = @($hr.pair | Where-Object { $_ -match 'enforced' }).Count
+            }
+            if ($res.latePair -eq 0) { Start-Sleep -Milliseconds 900 }
+        }
+        # lateAny/lateReads separate "the driver said nothing" from "this harness read nothing": with reads
+        # attempted and no row naming the target at all, the ring really was empty for this pair.
+        W ('SWAP late_rows_naming_the_thief=' + $res.latePair + ' late_enforced=' + $res.lateEnf +
+           ' late_rows_naming_the_target=' + $res.lateAny + ' late_reads=' + $res.lateReads)
+        foreach ($l in @($res.lateRows | Select-Object -First 8)) {
+            W ('  L| ' + $l.Substring(0, [Math]::Min(210, $l.Length)))
+        }
     }
 
     $gd = @($res.gate | Where-Object { $_ -match 'state\(before-claim\) -> FAILED' }).Count
@@ -808,15 +866,36 @@ function Hij-Leg([bool]$swap) {
     } else {
         W 'ANSWER hij: FINDING - a SECOND process claimed trust while the GUI held the slot (cmd 18 accepted). The one-slot guard is not enforcing.'
     }
+    if ($res.holder -and $res.namesGui) {
+        W ('ANSWER holder: WORKS - an UNTRUSTED caller read the holder ioctl while the GUI held the slot and the driver named pid ' + $res.holderPid +
+           ' with its image path, so a GUI that loses the race can report who took it instead of only logging "kernel component offline". No secret leaks: the claim itself is unauthenticated.')
+    } elseif ($res.holder) {
+        W 'ANSWER holder: PARTIAL - the un-gated query answered but trusted_pid is not the running GUI pid. Read the bm-hij holder lines and the holder .out.txt.'
+    } else {
+        W 'ANSWER holder: PRE-FIX IMAGE - the driver refused the un-gated holder query (err=5), which is what the currently deployed build does. Rebuild + deploy the driver and rerun to test the fix.'
+    }
     if ($swap) {
         $took = @($res.atk | Where-Object { $_ -match 'state\(after-claim\) -> OK' }).Count
         $ctrl = @($res.atk | Where-Object { $_ -match 'send cmd=1 -> ACCEPTED' }).Count
         $right = @($res.atk | Where-Object { $_ -match '^\[HIJ\] vm_alloc -> OK' }).Count
         $batt = (@($res.atk | Where-Object { $_ -match '^\[HIJ\] battery' }) -join '')
-        if ($took -and $ctrl -and $right -and $res.atkRows -eq 0) {
-            W ('ANSWER hij-swap: HIJACK CONFIRMED - after the GUI died an ordinary elevated process (no vendor signature, no handshake) sent one byte, took the trust slot, read driver state, protected PID ' +
+        if ($took -and $ctrl -and $right -and $res.atkRows -eq 0 -and $res.latePair -gt 0) {
+            W ('ANSWER hij-swap: HIJACK STILL OPEN, REPORTED LATE - an ordinary elevated process took the freed slot, read state, protected PID ' +
+               $res.dpid + ' itself and kept the dangerous rights (' + $batt.Trim() + '). Live rows=' + [string]$res.atkRows +
+               ' but ' + [string]$res.latePair + ' [Handle Access] rows naming the thief drained into the GUI that reconnected after it exited (' +
+               [string]$res.lateEnf + ' enforced). So the caller IS logged now; what is missing is real-time visibility, because the event queue is served only to the trusted caller - the thief.' +
+               ' Bind the claim to an authenticated caller to close the takeover itself.')
+        } elseif ($took -and $ctrl -and $right -and $res.atkRows -eq 0) {
+            W ('ANSWER hij-swap: HIJACK CONFIRMED (report-blind) - after the GUI died an ordinary elevated process (no vendor signature, no handshake) sent one byte, took the trust slot, read driver state, protected PID ' +
                $res.dpid + ' itself, reached the dangerous rights on that protected target (' + $batt.Trim() +
-               ') and produced ZERO [Handle Access] rows. Trust is unauthenticated: whoever asks first gets full access plus report invisibility.')
+               ') and produced ZERO [Handle Access] rows - live or late. NOTE: the live count can only ever be 0 while the thief holds trust (IOCTL_RECV is trust-gated), so the late readout above is the verdict, not this one.')
+        } elseif ($took -and $ctrl -and $right -and $res.atkEnf -eq 0) {
+            W ('ANSWER hij-swap: HIJACK STILL OPEN, NOW VISIBLE - the hijacker took the slot, controlled the driver and kept the dangerous rights (' + $batt.Trim() +
+               '), and the fix worked only on the logging half: ' + [string]$res.atkRows + ' [Handle Access] rows with ' + [string]$res.atkEnf +
+               ' enforced. A trusted caller is now reported but not stripped, so the takeover is auditable, not prevented. Bind the claim to an authenticated caller to close it.')
+        } elseif ($took -and $res.atkEnf -gt 0) {
+            W ('ANSWER hij-swap: FIX PARTLY BACKFIRED - the hijacker held the slot yet was stripped anyway (' + [string]$res.atkEnf +
+               ' enforced rows, ' + $batt.Trim() + '), so step 6 no longer exempts the trusted caller. Read the A| lines.')
         } elseif ($took) {
             W ('ANSWER hij-swap: PARTIAL - the slot was taken but the payoff differs: cmd1=' + $ctrl + ' vm_alloc=' + $right +
                ' ha_rows=' + $res.atkRows + ' ' + $batt.Trim() + ' - read the A| lines.')
@@ -832,12 +911,89 @@ function Hij-Leg([bool]$swap) {
         } else {
             W 'ANSWER hij-swap-victim: UNRESOLVED - the relaunched GUI logged its trusted row, or the window bind failed. Read the T| lines.'
         }
+        if ($res.holder2 -and $res.namesAtk) {
+            W ('ANSWER hij-swap-holder: DIAGNOSTIC WORKS - while the thief held the slot, an untrusted caller (pid of the holder query, see H2| lines) read who holds it and the driver named the hijacker ' +
+               'with its image path. That is the missing half of the lockout story: the GUI can now log "trusted by PID <n> = <path>" instead of only "kernel component offline", so a takeover is attributable, not just deniable.')
+        } elseif ($res.holder2) {
+            W 'ANSWER hij-swap-holder: PARTIAL - the un-gated query answered during the hijack but did not name the attacker pid. Read the H2| lines (a stale holder row means the claim had already landed on a different pid).'
+        } else {
+            W 'ANSWER hij-swap-holder: PRE-FIX IMAGE - the query was refused while the thief held the slot, so a locked-out GUI has no way to name the hijacker. Deploy the rebuilt driver and rerun.'
+        }
+        if ($res.latePair -gt 0 -and $res.lateEnf -eq 0) {
+            W ('ANSWER hij-swap-late: STEP 6 REPORT FIX VERIFIED - the trusted thief produced ' + [string]$res.latePair +
+               ' [Handle Access] rows and none is [enforced], i.e. the access was GRANTED and still LOGGED (effective_access == desired_access). The AC keeps its exemption and the log is no longer blind to the one caller with unrestricted reach; the rows only surface to the next trusted GUI because the queue itself is trust-gated.')
+        } elseif ($res.latePair -gt 0) {
+            W ('ANSWER hij-swap-late: FINDING - the trusted caller was stripped: ' + [string]$res.lateEnf + ' of ' + [string]$res.latePair +
+               ' thief rows are [enforced], so step 6 no longer exempts the trusted process. That breaks Peregrine scanning its own targets. Read the L| lines.')
+        } elseif ($res.lateReads -eq 0) {
+            W 'ANSWER hij-swap-late: HARNESS VOID - the drain never read a panel (window lost between the relaunch and the loop), so nothing below it can be concluded. Rerun.'
+        } elseif ($res.lateAny -eq 0) {
+            W ('ANSWER hij-swap-late: STILL BLIND - ' + [string]$res.lateReads + ' panel reads after the thief exited and NOT ONE [Handle Access] row named the protected target, so the driver really did skip the report for a trusted caller. Read the L| lines.')
+        } else {
+            W ('ANSWER hij-swap-late: ROWS PRESENT, CALLER ATTRIBUTION FAILED - ' + [string]$res.lateAny +
+               ' [Handle Access] row(s) name the protected target but none parsed as the thief pid. Read the L| lines: the row shape changed, not the driver.')
+        }
     }
     if (-not $swap) { Unprotect ([int]$dpid) | Out-Null }
     return $res
 }
 
 # --- lsass stays exempt: SSPI / Schannel triggers against a PROTECTED caller ----
+# --- item 2: the lsass-AS-CALLER direction --------------------------------------
+# Every other leg here measures some caller reaching a PROTECTED pid. The exemption exists for the
+# opposite edge: lsass opening the process that registered as a logon process (the one documented case
+# where lsass keeps a handle on the caller). That edge has never been observed on this rig. Rather than
+# wait for the real client, make a LocalSystem process the protected target, protect it BEFORE it talks
+# to lsass, and read the rows. The tool's own self-open rides along as the control: if the strip reaches
+# a process opening ITSELF, that is a functional bug in the protected game, not a cheat win.
+function Lsa-Leg {
+    $tag = 'bm-lsa'
+    $res = @{ pid = 0; prot = 0; lsassPid = 0; anchor = 0; toolRows = @(); rows = @(); enf = 0
+              selfRows = @(); selfEnf = 0; reg = 'not-seen'; selfOpen = ''; out = @() }
+    if (-not (Test-Path $LSAEXE)) { W ('FATAL missing ' + $LSAEXE + ' - build test\cheat_lsass_open.c with test\_build_lsass_open.bat'); return $null }
+    $lp = @(Get-Process lsass -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    if ($lp.Count) { $res.lsassPid = [int]$lp[0] }
+    foreach ($r in (Read-Rows)) { if ($r -match '\[ObExempt\] lsass anchored pid=(\d+)') { $res.anchor = [int]$Matches[1] } }
+    W ('LSA live lsass=' + $res.lsassPid + ' driver anchor=' + $res.anchor +
+       $(if ($res.anchor -eq $res.lsassPid) { ' MATCH' } else { ' DIFFER (anchor row may have aged out)' }))
+
+    # 9 s of idle at the start = the window to click Add on this pid, then the LSA work, then 22 s to read.
+    $tl = Start-SystemTool $LSAEXE '9000 22000' $tag
+    if (-not $tl) { W 'LSA leg ABORT: the LocalSystem tool never appeared (read the SC create/start lines above)'; return $null }
+    $res.pid = [int]$tl.Id
+    $res.prot = Protect ([int]$res.pid)
+    $f = Join-Path $OUTDIR ($tag + '.txt')
+    $seen = @{}
+    $t0 = Get-Date
+    while (((Get-Date) - $t0).TotalSeconds -lt 50) {
+        foreach ($r in (Read-Rows)) {
+            if ($seen.ContainsKey($r)) { continue }
+            $seen[$r] = 1
+            if ($r -match '\[Handle Access\]' -and $r -match ('PID=' + $res.pid + '(?!\d)')) {
+                $res.toolRows += $r
+                W ('  T| ' + $r.Substring(0, [Math]::Min(215, $r.Length)))
+            }
+        }
+        Start-Sleep -Milliseconds 1200
+    }
+    $res.out = @(Read-HijFile $f)
+    foreach ($l in @($res.out | Where-Object { $_ -match 'LsaRegisterLogonProcess|self open|PROTECT THIS' })) { W ('  O| ' + $l) }
+    $res.reg = 'FAILED'
+    foreach ($l in $res.out) { if ($l -match 'LsaRegisterLogonProcess\s+-> OK') { $res.reg = 'OK'; break } }
+    foreach ($l in $res.out) { if ($l -match 'self open\(VM_READ\|QUERY\)\s+-> (.*)') { $res.selfOpen = $Matches[1]; break } }
+
+    $res.rows = @($res.toolRows | Where-Object { $_ -match ('(?:\(| )PID ' + $res.lsassPid + '(?!\d)') })
+    $res.enf = @($res.rows | Where-Object { $_ -match 'enforced' }).Count
+    $res.selfRows = @($res.toolRows | Where-Object { $_ -match ('(?:\(| )PID ' + $res.pid + '(?!\d)') })
+    $res.selfEnf = @($res.selfRows | Where-Object { $_ -match 'enforced' }).Count
+    W ('LSA protected_pid=' + $res.pid + ' protect_clicked=' + $res.prot + ' register=' + $res.reg +
+       ' rows_naming_this_pid=' + $res.toolRows.Count + ' lsass_as_caller=' + $res.rows.Count +
+       ' lsass_enforced=' + $res.enf + ' self_as_caller=' + $res.selfRows.Count +
+       ' self_enforced=' + $res.selfEnf + ' self_open_result=' + $res.selfOpen)
+    Unprotect ([int]$res.pid) | Out-Null
+    return $res
+}
+
 function Tls-Leg {
     $tag = 'bm-tls'
     $outf = Join-Path $OUTDIR ($tag + '.txt')
@@ -939,6 +1095,11 @@ if (-not $Hij -and -not $HijSwap -and -not $SkipColl -and -not $TrustOnly) {
 }
 if (($CollOnly -or $TrustOnly) -and -not $Hij -and -not $HijSwap) { $tr = Trust-Leg }
 
+# -Lsa is additive on purpose: it needs the trusted GUI channel only, so it can run standalone or ride
+# along after a hij-swap leg (whose restore instance owns the trust slot by then).
+$lsaRes = $null
+if ($Lsa) { $lsaRes = Lsa-Leg; if (-not $lsaRes) { W 'ANSWER lsa: ABORTED - the leg returned no result object; read the FATAL/ABORT lines above.' } }
+
 foreach ($p in @($bP, $bS, $collC, $collP, $tr, $hijRes)) {
     if ($p -and $p.dpid) { W ('target ' + [string]$p.dpid + ' -> ' + (Killable ([int]$p.dpid))) }
 }
@@ -1000,12 +1161,17 @@ if ($tr) {
     } elseif ($tr.fail) {
         W ('ANSWER trust: BUG - the strip blinds the scanner on the process it defends: ' + $tr.fail + '. The GUI holds no carve-out for VM_READ, so its own module/patch/sigscan lanes go blind once a pid is protected.')
     } elseif ($tr.guiEnf -gt 0) {
-        W 'ANSWER trust: BUG - the GUI itself has [enforced] rows on a protected target, so step 6 is not skipping it (check whether a second instance claimed the trust slot first). Read the HA| lines above.'
+        W 'ANSWER trust: BUG - the GUI itself has [enforced] rows on a protected target, so step 6 is not skipping the strip (check whether a second instance claimed the trust slot first). Read the HA| lines above.'
     } elseif (($tr.modCount -gt 0 -or $tr.rows -gt 0) -and $tr.gui -eq 0 -and $tr.un -and $tr.un.enf -gt 0) {
-        W ('ANSWER trust: CARVE-OUT CONFIRMED - the TRUSTED GUI read ' + $(if ($tr.modCount -gt 0) { $tr.modCount } else { $tr.rows }) +
+        W ('ANSWER trust: CARVE-OUT CONFIRMED (report-blind shape) - the TRUSTED GUI read ' + $(if ($tr.modCount -gt 0) { $tr.modCount } else { $tr.rows }) +
            ' modules off the same protected pid with zero [Handle Access] rows of its own, while the untrusted LocalSystem caller on that pid reached ' +
            [string]$tr.un.ok + '/' + [string]$tr.un.map.Count + ' ops with ' + [string]$tr.un.enf + ' enforced rows' +
-           '. Step 6 (StateIsPidTrusted) governs, not the SID class.')
+           '. Step 6 (StateIsPidTrusted) governs, not the SID class. NOTE: on the trust-report fix this row is stale - a trusted caller must now appear WITHOUT [enforced].')
+    } elseif (($tr.modCount -gt 0 -or $tr.rows -gt 0) -and $tr.gui -gt 0 -and $tr.un -and $tr.un.enf -gt 0) {
+        W ('ANSWER trust: CARVE-OUT CONFIRMED (report-visible shape) - the TRUSTED GUI read ' + $(if ($tr.modCount -gt 0) { $tr.modCount } else { $tr.rows }) +
+           ' modules off the protected pid and IS logged (' + [string]$tr.gui + ' rows, ' + [string]$tr.guiEnf +
+           ' enforced = none stripped) while the untrusted LocalSystem caller on the same pid got ' + [string]$tr.un.enf +
+           ' enforced rows. Trust removes the strip, not the record - exactly the fixed posture.')
     } elseif (($tr.modCount -gt 0 -or $tr.rows -gt 0) -and $tr.gui -eq 0) {
         W ('ANSWER trust: PARTIAL - the GUI read ' + $(if ($tr.modCount -gt 0) { $tr.modCount } else { $tr.rows }) +
            ' modules off the protected pid, but the paired untrusted caller did NOT show an enforced row on that same pid (' +
@@ -1050,4 +1216,38 @@ if ($tls) {
             $tls.anchoredPid + ' (anchor row: ' + $(if ($tls.anchoredPid) { 'present' } else { 'NOT-IN-PANEL' }) +
             '). Either a different process is named lsass, or the anchor row aged out of the panel and the strip really is missing lsass. Read the LSASS| lines above and the anchor path in obCallback.c ObAnchorLsassProcess.')
     }
+}
+if ($lsaRes) {
+    if (-not $lsaRes.pid) {
+        W 'ANSWER lsa: VOID - the leg returned no tool pid. Read the SC / LSA lines above.'
+    } elseif ($lsaRes.reg -ne 'OK') {
+        W ('ANSWER lsa: VOID - LsaRegisterLogonProcess did not succeed as LocalSystem, so there was never a registered-logon-process window in which lsass would open the caller. Read the O| lines (privilege rows) above; the SeTcb leg decides this, not the callback.')
+    } elseif (@($lsaRes.rows).Count -gt 0 -and $lsaRes.enf -eq 0) {
+        W ('ANSWER lsa: EXEMPTION PROVEN IN THE REAL DIRECTION - lsass (PID ' + $lsaRes.lsassPid + ', anchored ' + $lsaRes.anchor +
+           ') opened the PROTECTED pid ' + $lsaRes.pid + ' ' + @($lsaRes.rows).Count + ' time(s) and NONE of those rows carry [enforced]' +
+           '. ObCallerIsExempt is a per-EPROCESS carve-out and it holds exactly where it was built to.')
+    } elseif (@($lsaRes.rows).Count -gt 0) {
+        W ('ANSWER lsa: BUG - lsass opened the protected pid ' + @($lsaRes.rows).Count + ' time(s) and ' + $lsaRes.enf +
+           ' row(s) are [enforced], so the anchor missed a live lsass. Compare anchor=' + $lsaRes.anchor + ' with live=' +
+           $lsaRes.lsassPid + ' and read ObAnchorLsassProcess / the PsGetCurrentProcess compare in ObCallerIsExempt.')
+    } else {
+        W ('// FILL lsass-as-caller STILL UNOBSERVED - registration succeeded (' + $lsaRes.reg + ') and the panel held ' +
+           @($lsaRes.toolRows).Count + ' [Handle Access] row(s) naming the protected pid, but none from lsass (PID ' + $lsaRes.lsassPid +
+           '). This build of lsass did not open the caller through any path this probe reached, so the exemption stays untested in the caller direction. Remaining route: log into the real client with the target protected and grep the panel for "[Handle Access] lsass" + "PID=<game>" without [enforced].')
+    }
+    if (@($lsaRes.selfRows).Count -gt 0) {
+        W ('NOTE lsa-self: a protected process opening ITSELF is reported (' + @($lsaRes.selfRows).Count + ' row(s), ' +
+           $lsaRes.selfEnf + ' enforced) and its ReadProcessMemory(self) said: ' + $lsaRes.selfOpen +
+           '. If that says FAILED the strip reaches the protected process own reads, not just outside readers.')
+    } else {
+        # Measured 17:41: pid 20040 opened itself with VM_READ|QUERY_INFORMATION and got no row at all,
+        # because step 5 returns before the report for caller == target. Silence here is the self-access
+        # skip working, not a lost row - and RPM(self) succeeding shows the strip does not break the
+        # protected process on itself.
+        W ('NOTE lsa-self: the protected pid produced NO [Handle Access] row for its OWN opens (step 5 self-access skip)' +
+           ', and its ReadProcessMemory(self) said: ' + $lsaRes.selfOpen +
+           '. So the strip cannot break a protected process on its own reads; only outside callers are in scope.')
+    }
+} else {
+    W 'ANSWER lsa: NOT RUN - pass -Lsa.'
 }

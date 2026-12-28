@@ -16,6 +16,13 @@
      "targets": [ { "role": "game"|"sensor", "path": "<upper-cased NT path>" }, ... ] }
    The kernel is the source of truth for this; a GUI that (re)starts reads it back. */
 #define IOCTL_PEREGRINE_QUERY_STATE    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x804, METHOD_BUFFERED, FILE_ANY_ACCESS)
+/* out: JSON text (no NUL) naming whoever currently holds TRUSTED:
+   { "trusted": bool, "trusted_pid": N, "trusted_image": "<NT path, backslashes escaped>" }
+   The ONLY request served to a non-trusted caller besides the trust claim itself, and it carries no
+   secret: the claim is unauthenticated (any administrator may send it), so a GUI that lost the race needs
+   this to tell "another instance is starting" apart from "a cheat took the slot". Empty image when the
+   holder is gone or its path cannot be resolved. */
+#define IOCTL_PEREGRINE_TRUST_HOLDER   CTL_CODE(FILE_DEVICE_UNKNOWN, 0x805, METHOD_BUFFERED, FILE_ANY_ACCESS)
 
 /*
  * Command bytes for IOCTL_PEREGRINE_SEND_FROM_USER.

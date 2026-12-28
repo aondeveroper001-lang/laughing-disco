@@ -26,6 +26,8 @@ const IOCTL_QUERY_INJECTED: u32 =
     ctl_code(FILE_DEVICE_UNKNOWN, 0x803, METHOD_BUFFERED, FILE_ANY_ACCESS);
 const IOCTL_QUERY_STATE: u32 =
     ctl_code(FILE_DEVICE_UNKNOWN, 0x804, METHOD_BUFFERED, FILE_ANY_ACCESS);
+const IOCTL_TRUST_HOLDER: u32 =
+    ctl_code(FILE_DEVICE_UNKNOWN, 0x805, METHOD_BUFFERED, FILE_ANY_ACCESS);
 
 /// Kernel event messages are at most COMS_MAX_MESSAGE_SIZE bytes.
 const MAX_EVENT_SIZE: usize = 1024;
@@ -220,6 +222,30 @@ impl DriverHandle {
 
         serde_json::from_slice(&buf[..returned as usize])
             .map_err(|e| format!("QUERY_STATE returned invalid JSON: {e}"))
+    }
+
+    /// Names whoever holds TRUSTED right now. The driver answers this for a NON-trusted caller
+    /// (see IOCTL_PEREGRINE_TRUST_HOLDER in Coms.h) so a GUI that lost the claim can report the
+    /// winner instead of only announcing that it was locked out.
+    pub fn trust_holder(&self) -> Result<serde_json::Value, String> {
+        let mut buf = vec![0u8; 4 * 1024];
+        let mut returned = 0u32;
+        unsafe {
+            DeviceIoControl(
+                self.handle,
+                IOCTL_TRUST_HOLDER,
+                None,
+                0,
+                Some(buf.as_mut_ptr() as *mut _),
+                buf.len() as u32,
+                Some(&mut returned),
+                None,
+            )
+        }
+        .map_err(|e| format!("DeviceIoControl(TRUST_HOLDER) failed: {e}"))?;
+
+        serde_json::from_slice(&buf[..returned as usize])
+            .map_err(|e| format!("TRUST_HOLDER returned invalid JSON: {e}"))
     }
 
     // ---- High-level commands ----

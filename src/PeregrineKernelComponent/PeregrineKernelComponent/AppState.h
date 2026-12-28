@@ -11,8 +11,11 @@
  *              Grants the process nothing.
  *
  *   TRUSTED    "this process is us"      — the elevated GUI.
- *              Exempts the caller from ObCallback reporting and from the
- *              minifilter's AC file self-defense.
+ *              Exempts the caller from ObCallback ENFORCEMENT and from the
+ *              minifilter's AC file self-defense. The handle opens of a trusted
+ *              caller are still REPORTED: trust must not buy invisibility, or
+ *              whoever wins the slot is blind in the log at the exact moment it
+ *              has unrestricted reach on every protected process.
  *              Only ever set through ComsCmdTrustCaller, for the PID that
  *              issued the IOCTL. Never set by inject success, never by name.
  *              Exactly one process at a time, and every other request on the
@@ -37,6 +40,10 @@ ULONG    StateSnapshotProtected(_Out_writes_(Capacity) HANDLE* Out, _In_ ULONG C
    process again; STATUS_ACCESS_DENIED while another live process holds it. */
 NTSTATUS StateTrustPid(_In_ HANDLE Pid);
 BOOLEAN  StateIsPidTrusted(_In_ HANDLE Pid);
+/* Copies the holder PID into *OutPid and returns TRUE while the slot is held.
+   Nothing is authenticated about that holder (see Coms.c:329-344), so the GUI can
+   at least report who beat it to the claim. */
+BOOLEAN  StateTrustedPid(_Out_ PHANDLE OutPid);
 
 /* Drops the PID from both sets so a recycled PID inherits nothing. */
 VOID StateOnProcessExit(_In_ HANDLE Pid);

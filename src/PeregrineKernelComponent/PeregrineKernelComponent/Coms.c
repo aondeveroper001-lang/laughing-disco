@@ -310,6 +310,77 @@ NTSTATUS ComsSendToUser(_In_reads_bytes_(DataSize) const void* Data, _In_ ULONG 
     return STATUS_SUCCESS;
 }
 
+/*
+ * Who currently holds TRUSTED, for a caller that does NOT hold it.
+ *
+ * The claim is unauthenticated (see ComsDeviceControl), so a GUI that lost the race cannot do anything
+ * about the holder — but it can name it. Without this it prints "anything else holding it is hostile"
+ * and stays offline with no way to tell a second instance from a cheat (measured 12:06: the hijacker held
+ * the slot for 45 s with full rights on a protected PID and wrote no report row at all).
+ */
+/* Both PsLookupProcessByProcessId and SeLocateProcessImageName come from km/ntifs.h, which this
+   file already reaches through its includes (clean build, no C4013). */
+/* ASCII + JSON-safe copy of a kernel NT path. SeLocateProcessImageName returns
+   \Device\HarddiskVolumeN\..., and a raw backslash is an invalid JSON escape, which would make the
+   reader drop the whole object rather than show a ugly path. */
+static VOID ComsJsonEscapeWidePath(
+    _Out_writes_bytes_(DestSize) PCHAR Dest,
+    _In_ SIZE_T DestSize,
+    _In_opt_ PCUNICODE_STRING Src)
+{
+    if (!Dest || DestSize == 0)
+        return;
+    Dest[0] = '\0';
+    if (!Src || !Src->Buffer)
+        return;
+
+    SIZE_T out = 0;
+    for (ULONG i = 0; i < Src->Length / sizeof(WCHAR); i++) {
+        const WCHAR c = Src->Buffer[i];
+        CHAR b = (c >= 0x20 && c <= 0x7e) ? (CHAR)c : '?';
+        const SIZE_T need = (b == '\\' || b == '"') ? 2 : 1;
+        if (out + need >= DestSize)
+            break;
+        if (b == '\\') { Dest[out++] = '\\'; Dest[out++] = '\\'; }
+        else if (b == '"') { Dest[out++] = '\\'; Dest[out++] = '"'; }
+        else Dest[out++] = b;
+    }
+    Dest[out] = '\0';
+}
+
+/* PASSIVE_LEVEL. Writes the IOCTL_PEREGRINE_TRUST_HOLDER reply (see Coms.h). */
+static NTSTATUS ComsBuildTrustHolderJson(
+    _Out_writes_bytes_(OutSize) PCHAR Out,
+    _In_ size_t OutSize,
+    _Out_ ULONG_PTR* Written)
+{
+    *Written = 0;
+
+    HANDLE holder = NULL;
+    const BOOLEAN held = StateTrustedPid(&holder);
+
+    CHAR image[INJ_MAX_PATH * 2 + 1];
+    image[0] = '\0';
+    if (held) {
+        PEPROCESS proc = NULL;
+        if (NT_SUCCESS(PsLookupProcessByProcessId(holder, &proc)) && proc) {
+            PUNICODE_STRING name = NULL;
+            if (NT_SUCCESS(SeLocateProcessImageName(proc, &name)) && name) {
+                ComsJsonEscapeWidePath(image, sizeof(image), name);
+                ExFreePool(name);
+            }
+            ObDereferenceObject(proc);
+        }
+    }
+
+    NTSTATUS status = RtlStringCchPrintfA(Out, OutSize,
+        "{ \"trusted\": %s, \"trusted_pid\": %lu, \"trusted_image\": \"%s\" }",
+        held ? "true" : "false", (ULONG)(ULONG_PTR)holder, image);
+    if (NT_SUCCESS(status))
+        *Written = strlen(Out);
+    return status;
+}
+
 NTSTATUS ComsCreateClose(_In_ PDEVICE_OBJECT DeviceObject, _Inout_ PIRP Irp) {
     UNREFERENCED_PARAMETER(DeviceObject);
 
@@ -330,12 +401,14 @@ NTSTATUS ComsDeviceControl(_In_ PDEVICE_OBJECT DeviceObject, _Inout_ PIRP Irp) {
      * The device ACL admits every administrator, and a cheat may well run
      * elevated. Being able to open the device is therefore not enough: only
      * the one process that holds TRUSTED may configure the driver or read its
-     * events. The single exception is the request that asks for that trust
-     * (ComsCmdTrustCaller), which StateTrustPid grants to one process only.
+     * events. Two requests are exempt: the one that asks for that trust
+     * (ComsCmdTrustCaller), which StateTrustPid grants to one process only, and
+     * the read-only holder query, which exists precisely so that the process
+     * which LOST that claim can say what won it.
      */
     const HANDLE requestor = (HANDLE)(ULONG_PTR)IoGetRequestorProcessId(Irp);
     const ULONG ioctl = stack->Parameters.DeviceIoControl.IoControlCode;
-    BOOLEAN allowed = StateIsPidTrusted(requestor);
+    BOOLEAN allowed = StateIsPidTrusted(requestor) || (ioctl == IOCTL_PEREGRINE_TRUST_HOLDER);
     if (!allowed && ioctl == IOCTL_PEREGRINE_SEND_FROM_USER &&
         Irp->AssociatedIrp.SystemBuffer != NULL &&
         stack->Parameters.DeviceIoControl.InputBufferLength >= 1 &&
@@ -390,6 +463,18 @@ NTSTATUS ComsDeviceControl(_In_ PDEVICE_OBJECT DeviceObject, _Inout_ PIRP Irp) {
             break;
         }
         status = ComsBuildStateJson((PCHAR)Irp->AssociatedIrp.SystemBuffer, outLength, &information);
+        if (!NT_SUCCESS(status))
+            information = 0;
+        break;
+    }
+    case IOCTL_PEREGRINE_TRUST_HOLDER: {
+        /* Served to any opener of the device — see the gate above. Read-only. */
+        const ULONG outLength = stack->Parameters.DeviceIoControl.OutputBufferLength;
+        if (Irp->AssociatedIrp.SystemBuffer == NULL || outLength == 0) {
+            status = STATUS_BUFFER_TOO_SMALL;
+            break;
+        }
+        status = ComsBuildTrustHolderJson((PCHAR)Irp->AssociatedIrp.SystemBuffer, outLength, &information);
         if (!NT_SUCCESS(status))
             information = 0;
         break;

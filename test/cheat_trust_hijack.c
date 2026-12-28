@@ -14,8 +14,10 @@
  * claim = send ComsCmdTrustCaller, re-probe, then the same battery. With the GUI alive the
  *         claim must fail; the point of this mode is the rights battery of whoever DOES hold
  *         trust, so run it while holding the slot (see trust_hijack_bench.ps1).
+ * holder = asks nothing and claims nothing: reads IOCTL_PEREGRINE_TRUST_HOLDER, which the driver
+ *          answers for a NON-trusted opener so the losing GUI can name the winner.
  *
- * usage: cheat_trust_hijack <gate|claim> <target-pid> <outfile> [hold-ms]
+ * usage: cheat_trust_hijack <gate|claim|holder> <target-pid> <outfile> [hold-ms]
  * argv[3] is mandatory: an elevated child started hidden loses its stdout the same way a
  * service-started child does, and the harness needs the caller pid from the header line.
  */
@@ -32,6 +34,7 @@
 #define PEREGRINE_WIN32_NAME          L"\\\\.\\Peregrine"
 #define IOCTL_PEREGRINE_SEND_FROM_USER CTL_CODE(FILE_DEVICE_UNKNOWN, 0x801, METHOD_BUFFERED, FILE_ANY_ACCESS)
 #define IOCTL_PEREGRINE_QUERY_STATE    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x804, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define IOCTL_PEREGRINE_TRUST_HOLDER   CTL_CODE(FILE_DEVICE_UNKNOWN, 0x805, METHOD_BUFFERED, FILE_ANY_ACCESS)
 
 #define ComsCmdProtectPid   1
 #define ComsCmdUnprotectPid 2
@@ -106,6 +109,24 @@ static void QueryState(HANDLE dev, const char *tag)
     json[got] = 0;
     /* The state JSON is the proof of trust: an untrusted caller never reaches ComsBuildStateJson. */
     Line("[HIJ] state(%s) -> OK bytes=%lu body=%.220s", tag, got, json);
+}
+
+/* The unauthenticated-claim readout: works with NO trust, which is the whole point. */
+static void QueryHolder(HANDLE dev, const char *tag)
+{
+    char json[512];
+    DWORD got = 0;
+    ZeroMemory(json, sizeof(json));
+    BOOL ok = DeviceIoControl(dev, IOCTL_PEREGRINE_TRUST_HOLDER, NULL, 0, json, sizeof(json) - 1, &got, NULL);
+    if (!ok) {
+        DWORD e = GetLastError();
+        const char *n = Win32Name(e);
+        if (n) Line("[HIJ] holder(%s) -> FAILED err=%lu (%s)", tag, e, n);
+        else   Line("[HIJ] holder(%s) -> FAILED err=%lu", tag, e);
+        return;
+    }
+    json[got] = 0;
+    Line("[HIJ] holder(%s) -> OK %s", tag, json);
 }
 
 /* Every probe opens its own handle: a strip on one right must not hide the state of another. */
@@ -214,15 +235,17 @@ static void ProbeRights(DWORD pid)
 
 int main(int argc, char **argv)
 {
-    if (argc < 4) { printf("usage: %s <gate|claim> <target-pid> <outfile> [hold-ms]\n", argv[0]); return 2; }
+    if (argc < 4) { printf("usage: %s <gate|claim|holder> <target-pid> <outfile> [hold-ms]\n", argv[0]); return 2; }
     if (!freopen(argv[3], "w", stdout)) { printf("freopen failed\n"); return 3; }
     setvbuf(stdout, NULL, _IONBF, 0);
 
     int claim = (_stricmp(argv[1], "claim") == 0);
+    int holder = (_stricmp(argv[1], "holder") == 0);
     DWORD pid = (DWORD)strtoul(argv[2], NULL, 10);
     DWORD hold = (argc >= 5) ? (DWORD)strtoul(argv[4], NULL, 10) : 0;
 
-    Line("[HIJ] mode=%s self=%lu target=%lu hold=%lu", claim ? "claim" : "gate",
+    Line("[HIJ] mode=%s self=%lu target=%lu hold=%lu",
+         holder ? "holder" : (claim ? "claim" : "gate"),
          (DWORD)GetCurrentProcessId(), pid, hold);
 
     HANDLE dev = CreateFileW(PEREGRINE_WIN32_NAME, GENERIC_READ | GENERIC_WRITE, 0, NULL,
@@ -235,14 +258,24 @@ int main(int argc, char **argv)
     }
     Line("[HIJ] device opened (the SDDL admits every administrator, so this is not the gate)");
 
+    if (holder) {
+        QueryHolder(dev, "without-trust");
+        CloseHandle(dev);
+        Line("[HIJ] done");
+        return 0;
+    }
+
     QueryState(dev, "before-claim");
+    QueryHolder(dev, "before-claim");
     if (claim) {
         if (SendCmd(dev, ComsCmdTrustCaller, NULL, 0)) Line("[HIJ] TRUST CLAIM ACCEPTED");
         else Line("[HIJ] trust claim refused");
         QueryState(dev, "after-claim");
+        QueryHolder(dev, "after-claim");
     } else {
         Line("[HIJ] skipping the claim (gate mode)");
         QueryState(dev, "still-untrusted");
+        QueryHolder(dev, "still-untrusted");
     }
     /* Control-surface capture: a trusted caller can protect any pid it likes, without the GUI. */
     if (claim) {

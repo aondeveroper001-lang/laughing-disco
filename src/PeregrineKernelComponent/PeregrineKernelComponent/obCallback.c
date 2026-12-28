@@ -535,9 +535,15 @@ static OB_PREOP_CALLBACK_STATUS ObPreOperation(
         return OB_PREOP_SUCCESS;
 
     /* 6. TRUSTED caller (the AC GUI itself). PROTECTED is deliberately not an
-          exemption: being defended does not make a process one of us. */
-    if (StateIsPidTrusted(callerPid))
-        return OB_PREOP_SUCCESS;
+          exemption: being defended does not make a process one of us. Trust
+          removes the ENFORCEMENT only — the open is still reported below.
+          Measured 12:06 on the previous shape, where this returned early: the
+          process that won the trust slot reached VM_ALLOCATE/VM_WRITE/DUP_HANDLE/
+          SUSPEND_RESUME on a PROTECTED pid (battery 4/4) and produced ZERO
+          [Handle Access] rows, i.e. the one caller with unrestricted reach was
+          the one the log could not see. Same shape as the lsass anchor, which
+          has always skipped 7b and kept 8. */
+    const BOOLEAN trusted = StateIsPidTrusted(callerPid);
 
     /* 7. Only access that can read, modify or control the target. */
     const ACCESS_MASK dangerous = desiredAccess & dangerousMask;
@@ -547,8 +553,10 @@ static OB_PREOP_CALLBACK_STATUS ObPreOperation(
     /* 7b. Enforce: remove the dangerous bits from the handle being granted.
            The report below keeps the original requested mask so the GUI shows
            what the caller asked for; effective_access shows what it got.
-           The anchored lsass keeps its access (see ObCallerIsExempt). */
-    const BOOLEAN enforce = !ObCallerIsExempt();
+           The anchored lsass keeps its access (see ObCallerIsExempt), and so does
+           the trusted caller: for both, effective_access == desired_access is the
+           signal in the log that the access was granted, not taken away. */
+    const BOOLEAN enforce = !trusted && !ObCallerIsExempt();
     const ACCESS_MASK effective = enforce ? (desiredAccess & ~dangerousMask) : desiredAccess;
     if (enforce) {
         if (OperationInformation->Operation == OB_OPERATION_HANDLE_CREATE)

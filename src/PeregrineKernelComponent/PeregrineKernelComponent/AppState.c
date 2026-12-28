@@ -131,6 +131,19 @@ NTSTATUS StateTrustPid(HANDLE Pid)
 }
 BOOLEAN  StateIsPidTrusted(HANDLE Pid) { return PidSetContains(&g_Trusted, Pid); }
 
+BOOLEAN StateTrustedPid(PHANDLE OutPid)
+{
+    NTSTATUS status = STATUS_NOT_FOUND;
+    KIRQL irql;
+    KeAcquireSpinLock(&g_Trusted.Lock, &irql);
+    if (g_Trusted.Count > 0) {
+        *OutPid = g_Trusted.Pids[0];
+        status = STATUS_SUCCESS;
+    }
+    KeReleaseSpinLock(&g_Trusted.Lock, irql);
+    return NT_SUCCESS(status);
+}
+
 VOID StateOnProcessExit(HANDLE Pid)
 {
     PidSetRemove(&g_Protected, Pid);
