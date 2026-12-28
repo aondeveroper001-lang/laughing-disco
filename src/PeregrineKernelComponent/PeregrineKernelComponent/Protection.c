@@ -20,7 +20,13 @@ typedef struct _PS_PROTECTION {
 
 // Protection levels
 #define PsProtectedTypeProtectedLight   1
-#define PsProtectedSignerAntimalware    6
+// No kit header on this machine ships the enum (checked: Include/10.0.26100.0/km/ntifs.h
+// has no PS_PROTECTION). Values read from the vendored phnt copy, ntpsapi.h:740-751:
+// None 0, Authenticode 1, CodeGen 2, Antimalware 3, Lsa 4, Windows 5, WinTcb 6, WinSystem 7,
+// App 8. Blackbone's NativeEnums.h:14-21 agrees through WinTcb. The 6 this file used to
+// hard-code is WinTcb, not Antimalware - a stronger tier than any real TI consumer, and the
+// reason a stamped GUI is untouchable even elevated. MsMpEng/WinDefend stamp as 3.
+#define PsProtectedSignerAntimalware    3
 
 // Offset to PS_PROTECTION in EPROCESS (varies by Windows version)
 // For Windows 10/11 x64, typically around 0x87A
